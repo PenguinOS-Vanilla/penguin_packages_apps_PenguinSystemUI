@@ -62,6 +62,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -175,22 +176,39 @@ const val SETTING_QS_SLIDERS_SPAN = "qs_sliders_span"
 const val DEFAULT_SLIDERS_SPAN = 2
 const val SETTING_QS_MEDIA_STYLE = "qs_media_style"
 
-@Composable
-fun secureIntSetting(key: String, default: Int): Int {
-    val resolver = LocalContext.current.contentResolver
-    var value by remember(key) { mutableStateOf(Settings.Secure.getInt(resolver, key, default)) }
-    DisposableEffect(resolver, key) {
-        val observer =
-            object : ContentObserver(Handler(Looper.getMainLooper())) {
-                override fun onChange(selfChange: Boolean) {
-                    value = Settings.Secure.getInt(resolver, key, default)
-                }
+// One observer per key for the life of the process, however many panel elements read it and
+// however often the panel opens: registering one is a call into system_server each time.
+private object SecureSettingStates {
+    private val states = HashMap<String, State<String?>>()
+
+    fun of(context: Context, key: String): State<String?> =
+        synchronized(states) {
+            states.getOrPut(key) {
+                val resolver = (context.applicationContext ?: context).contentResolver
+                val state = mutableStateOf(Settings.Secure.getString(resolver, key))
+                resolver.registerContentObserver(
+                    Settings.Secure.getUriFor(key),
+                    false,
+                    object : ContentObserver(Handler(Looper.getMainLooper())) {
+                        override fun onChange(selfChange: Boolean) {
+                            state.value = Settings.Secure.getString(resolver, key)
+                        }
+                    },
+                )
+                state
             }
-        resolver.registerContentObserver(Settings.Secure.getUriFor(key), false, observer)
-        onDispose { resolver.unregisterContentObserver(observer) }
-    }
-    return value
+        }
 }
+
+@Composable
+internal fun secureSetting(key: String): String? {
+    val context = LocalContext.current
+    return remember(key) { SecureSettingStates.of(context, key) }.value
+}
+
+@Composable
+fun secureIntSetting(key: String, default: Int): Int =
+    secureSetting(key)?.toIntOrNull() ?: default
 
 @Composable
 fun effectiveQsPanelStyle(): QsPanelStyle =
@@ -765,29 +783,7 @@ internal fun Context.folderIcon(icon: IconProvider): Icon {
 const val SETTING_QS_CONNECTIVITY_FOLDER = "qs_connectivity_folder"
 
 @Composable
-fun connectivityFolderEnabled(): Boolean {
-    val resolver = LocalContext.current.contentResolver
-    var enabled by remember {
-        mutableStateOf(
-            Settings.Secure.getInt(resolver, SETTING_QS_CONNECTIVITY_FOLDER, 1) != 0
-        )
-    }
-    DisposableEffect(resolver) {
-        val observer =
-            object : ContentObserver(Handler(Looper.getMainLooper())) {
-                override fun onChange(selfChange: Boolean) {
-                    enabled = Settings.Secure.getInt(resolver, SETTING_QS_CONNECTIVITY_FOLDER, 1) != 0
-                }
-            }
-        resolver.registerContentObserver(
-            Settings.Secure.getUriFor(SETTING_QS_CONNECTIVITY_FOLDER),
-            false,
-            observer,
-        )
-        onDispose { resolver.unregisterContentObserver(observer) }
-    }
-    return enabled
-}
+fun connectivityFolderEnabled(): Boolean = secureIntSetting(SETTING_QS_CONNECTIVITY_FOLDER, 1) != 0
 
 /** Lets the styled panels open a tile's details (Wi-Fi networks, Bluetooth devices...). */
 val LocalQsTileDetails = compositionLocalOf<DetailsViewModel?> { null }
