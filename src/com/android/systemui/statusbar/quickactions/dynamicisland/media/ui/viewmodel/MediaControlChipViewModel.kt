@@ -59,8 +59,9 @@ constructor(
                 combine(
                     mediaControlChipInteractor.mediaControlChipModel,
                     mediaControlChipInteractor.mediaUseWaveform,
-                ) { model, useWaveform ->
-                    toPopupChipModel(model, useWaveform)
+                    mediaControlChipInteractor.useRedesignedMedia,
+                ) { model, useWaveform, useRedesignedMedia ->
+                    toPopupChipModel(model, useWaveform, useRedesignedMedia)
                 },
         )
 
@@ -68,7 +69,11 @@ constructor(
         hydrator.activate()
     }
 
-    private fun toPopupChipModel(model: MediaControlChipModel?, useWaveform: Boolean): PopupChipModel {
+    private fun toPopupChipModel(
+        model: MediaControlChipModel?,
+        useWaveform: Boolean,
+        useRedesignedMedia: Boolean,
+    ): PopupChipModel {
         if (model == null || model.songName.isNullOrEmpty()) {
             return PopupChipModel.Hidden(PopupChipId.MediaControl)
         }
@@ -87,7 +92,7 @@ constructor(
             chipText = normalizeSongTitle(model.songName.toString(), model.artistName?.toString()),
             colors = ColorsModel.DynamicIsland,
             hoverBehavior = createHoverBehavior(model),
-            popupContent = PopupContentModel.Media(model, useWaveform),
+            popupContent = PopupContentModel.Media(model, useWaveform, useRedesignedMedia),
             ownerPackage = model.packageName,
         )
     }

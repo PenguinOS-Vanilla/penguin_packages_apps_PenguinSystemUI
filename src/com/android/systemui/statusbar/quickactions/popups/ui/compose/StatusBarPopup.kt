@@ -89,6 +89,7 @@ import com.android.systemui.statusbar.quickactions.av.ui.compose.AvControlsChipP
 import com.android.systemui.statusbar.quickactions.flashlight.ui.compose.FlashlightPopup
 import com.android.systemui.statusbar.quickactions.livescore.ui.compose.LiveScorePopup
 import com.android.systemui.statusbar.quickactions.dynamicisland.media.ui.compose.MediaControlPopup
+import com.android.systemui.statusbar.quickactions.dynamicisland.media.ui.compose.RedesignedMediaPopup
 import com.android.systemui.statusbar.quickactions.dynamicisland.media.ui.compose.LyricsCard
 import com.android.systemui.statusbar.quickactions.popups.ui.model.PopupChipId
 import com.android.systemui.statusbar.quickactions.popups.ui.model.PopupChipModel
@@ -554,15 +555,22 @@ internal fun IslandPopupContent(viewModel: PopupChipModel.Shown, fillWidth: Bool
         is PopupContentModel.Media -> {
             val model = popupContent.model
             val useWaveform = popupContent.useWaveform
+            val redesigned = popupContent.useRedesignedMedia
             val hasLyrics = !model.lyrics.isNullOrBlank() || !model.syncedLyrics.isNullOrBlank()
             if (hasLyrics) {
                 androidx.compose.foundation.layout.Column(
                     horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally,
                     verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
                 ) {
-                    MediaControlPopup(model = model, useWaveform = useWaveform, modifier = cardModifier)
-                    LyricsCard(model = model, modifier = cardModifier)
+                    if (redesigned) {
+                        RedesignedMediaPopup(model = model, useWaveform = useWaveform, modifier = cardModifier)
+                    } else {
+                        MediaControlPopup(model = model, useWaveform = useWaveform, modifier = cardModifier)
+                    }
+                    LyricsCard(model = model, modifier = cardModifier, useRedesignedMedia = redesigned)
                 }
+            } else if (redesigned) {
+                RedesignedMediaPopup(model = model, useWaveform = useWaveform)
             } else {
                 MediaControlPopup(model = model, useWaveform = useWaveform)
             }

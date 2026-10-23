@@ -128,6 +128,7 @@ sealed interface PopupContentModel {
     data class Media(
         val model: MediaControlChipModel,
         val useWaveform: Boolean = false,
+        val useRedesignedMedia: Boolean = true,
     ) : PopupContentModel
 
     data class ScreenRecord(val model: ScreenRecordPopupModel) : PopupContentModel
