@@ -27,6 +27,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -41,15 +42,18 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.ColorUtils
@@ -74,6 +78,9 @@ private val GlassDodge = Color(0x4D737373)
 
 // Tablets keep the phone's proportions: the bands cover the same share of the screen and the
 // cover's lower edge sits at the same height, where the bottom band's blur has taken over.
+// Blur is low-frequency content: process one sixteenth as many pixels, then upscale.
+// The sharp cover/video and the glass masks stay at the display's full resolution.
+private const val TabletBlurScale = 0.25f
 private const val TABLET_MIN_WIDTH_DP = 600
 private const val TopBandFraction = 0.2f
 private const val BottomBandFraction = 0.38f
@@ -110,40 +117,46 @@ internal fun CosImmersiveArt(
         val coverTop = minOf(height * CoverTopFraction, height * CoverBottomFraction - width)
         val seam = if (tablet && width <= height) coverTop + width else null
         // ColorOS tints only what it blurs, the edges and the glass; the cover itself stays true.
-        val base: @Composable (Modifier, File?, Boolean) -> Unit = { layer, motion, tinted ->
+        val base: @Composable (Modifier, File?, Boolean, Float) -> Unit =
+            { layer, motion, tinted, renderScale ->
+            val renderWidth = width * renderScale
+            val renderHeight = height * renderScale
             Box(layer.fillMaxSize()) {
                 when {
                     // Tablet landscape: the square fits the height over a full-bleed copy of
                     // itself, its sides fading into that copy instead of leaving bars.
-                    tablet && width > height -> WideArt(artwork, cover, motion, height, maskColor)
+                    tablet && width > height -> WideArt(
+                        artwork, cover, motion, renderHeight, maskColor,
+                        BLUR_RADIUS * renderScale,
+                    )
                     // Wide (tablet landscape) screens fit the square to the height.
-                    width > height -> ArtStack(artwork, cover, motion, height, 0.dp)
+                    width > height -> ArtStack(artwork, cover, motion, renderHeight, 0.dp)
                     // Tablet portrait: lift the square so its lower edge sits where the phone's
                     // does, instead of near the bottom of the much less tall screen.
-                    tablet -> ArtStack(artwork, cover, motion, width, coverTop)
-                    else -> ArtStack(artwork, cover, motion, width, height * 0.2f)
+                    tablet -> ArtStack(artwork, cover, motion, renderWidth, coverTop * renderScale)
+                    else -> ArtStack(artwork, cover, motion, renderWidth, renderHeight * 0.2f)
                 }
                 if (tinted) {
                     Box(Modifier.fillMaxSize().background(maskColor.copy(alpha = MASK_ALPHA)))
                 }
             }
         }
-        base(Modifier, video, false)
+        base(Modifier, video, false, 1f)
         Box(
             Modifier.fillMaxSize()
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
-                .drawWithContent {
-                    drawContent()
-                    drawIntoCanvas { canvas ->
-                        canvas.saveLayer(
-                            Rect(Offset.Zero, size),
-                            Paint().apply { blendMode = BlendMode.DstIn },
-                        )
-                        val blurEnd = seam?.toPx() ?: size.height
-                        val blurStart =
-                            if (seam != null) blurEnd - size.height * SeamRampFraction
-                            else size.height - bottomBand.toPx()
-                        drawRect(blurMask(size.height, topBand.toPx(), blurStart, blurEnd))
+                .drawWithCache {
+                    val maskPaint = Paint().apply { blendMode = BlendMode.DstIn }
+                    val blurEnd = seam?.toPx() ?: size.height
+                    val blurStart =
+                        if (seam != null) blurEnd - size.height * SeamRampFraction
+                        else size.height - bottomBand.toPx()
+                    val mask = blurMask(size.height, topBand.toPx(), blurStart, blurEnd)
+                    onDrawWithContent {
+                        drawContent()
+                        drawIntoCanvas { canvas ->
+                            canvas.saveLayer(Rect(Offset.Zero, size), maskPaint)
+                            drawRect(mask)
                         for (region in GlassBackdrop.regions.values) {
                             drawRoundRect(
                                 Color.Black.copy(alpha = region.alpha),
@@ -152,16 +165,19 @@ internal fun CosImmersiveArt(
                                 CornerRadius(region.corner),
                             )
                         }
-                        canvas.restore()
+                            canvas.restore()
+                        }
                     }
                 }
         ) {
             base(
-                Modifier.graphicsLayer {
+                if (tablet) Modifier.lowResolutionBlur(BLUR_RADIUS, TabletBlurScale)
+                else Modifier.graphicsLayer {
                     renderEffect = BlurEffect(BLUR_RADIUS, BLUR_RADIUS, TileMode.Clamp)
                 },
                 null,
                 true,
+                if (tablet) TabletBlurScale else 1f,
             )
         }
         Box(
@@ -230,14 +246,13 @@ private fun WideArt(
     video: File?,
     side: Dp,
     tint: Color,
+    blurRadius: Float,
 ) {
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         Art(
             artwork,
             cover,
-            Modifier.fillMaxSize().graphicsLayer {
-                renderEffect = BlurEffect(BLUR_RADIUS, BLUR_RADIUS, TileMode.Clamp)
-            },
+            Modifier.fillMaxSize().lowResolutionBlur(blurRadius, TabletBlurScale),
         )
         Box(Modifier.fillMaxSize().background(tint.copy(alpha = MASK_ALPHA)))
         Box(
@@ -260,6 +275,29 @@ private fun WideArt(
             video?.let { MotionArtVideo(it, Modifier.fillMaxSize(), crop = true) }
         }
     }
+}
+
+/** Keeps the parent's layout but allocates the image-filter layer at reduced resolution. */
+private fun Modifier.lowResolutionBlur(radius: Float, scale: Float): Modifier {
+    val effect = BlurEffect(radius * scale, radius * scale, TileMode.Clamp)
+    return this
+        .layout { measurable, constraints ->
+            val width = constraints.maxWidth
+            val height = constraints.maxHeight
+            val image = measurable.measure(
+                Constraints.fixed(
+                    (width * scale).toInt().coerceAtLeast(1),
+                    (height * scale).toInt().coerceAtLeast(1),
+                )
+            )
+            layout(width, height) { image.place(0, 0) }
+        }
+        .graphicsLayer {
+            transformOrigin = TransformOrigin(0f, 0f)
+            scaleX = 1f / scale
+            scaleY = 1f / scale
+            renderEffect = effect
+        }
 }
 
 /** The store's full-size [cover] when there is one; the session's far smaller bitmap otherwise. */
