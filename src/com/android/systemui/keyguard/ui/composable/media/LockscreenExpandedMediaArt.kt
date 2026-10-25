@@ -176,6 +176,7 @@ fun LockscreenExpandedMediaArt(
                 artwork,
                 squareArt ?: tallArt,
                 Modifier.fillMaxSize().graphicsLayer { this.alpha = f },
+                cover,
             )
             return@Box
         }
@@ -214,8 +215,7 @@ fun LockscreenExpandedMediaArt(
 
         val gap = with(density) { CoverGap.toPx() }
         val rise = Offset(0f, unlocking() * height)
-        // Layouts without a reserved art slot (the wide tablet ones) get a cover of their own: in
-        // landscape on the start side, below the player; in portrait centred under it.
+        // Wide layouts give the cover its own slot in the start column.
         val slot =
             if (state.artSlotBounds.isEmpty) {
                 if (width > height) {
