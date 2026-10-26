@@ -106,12 +106,13 @@ import com.android.systemui.qs.composefragment.cosStatusGlow
 import com.android.systemui.qs.composefragment.rememberCosMediaColor
 import com.android.systemui.qs.shared.style.GlassBackdrop
 import com.android.systemui.qs.shared.style.LiquidGlassSurface
+import com.android.systemui.qs.shared.style.LiquidGlassTune
 import com.android.systemui.qs.shared.style.LocalGlassBlurAlpha
 import com.android.systemui.qs.shared.style.glassBackdropRegion
 import com.android.systemui.qs.shared.style.glassBlurRegion
-import com.android.systemui.qs.shared.style.liquidGlassRim
-import com.android.systemui.qs.shared.style.glassRim
+import com.android.systemui.qs.shared.style.liquidGlassCosStyle
 import com.android.systemui.qs.shared.style.liquidGlassEnabled
+import com.android.systemui.qs.shared.style.liquidGlassRim
 import com.android.systemui.res.R
 import kotlin.math.min
 
@@ -248,6 +249,7 @@ private fun MediaCardBody(
     // In the shade the card never expands.
     val f = if (inShade) 0f else LockscreenMediaExpansion.fraction
     val glass = liquidGlassEnabled()
+    val cosGlass = liquidGlassCosStyle()
     val cos = rememberCosFeature(CosFeature.LockscreenMedia)
     val lens = com.android.systemui.qs.shared.style.LiquidGlass
         .lens(androidx.compose.ui.platform.LocalContext.current).value
@@ -325,45 +327,53 @@ private fun MediaCardBody(
                 alpha = blurAlpha,
                 corner = CardCorner,
                 modifier = Modifier.matchParentSize(),
+                radius =
+                    if (lens) {
+                        with(density) {
+                            LiquidGlassTune.f("cos_blur", 62.0f).toInt().coerceAtLeast(1).toDp()
+                        }
+                    } else {
+                        40.dp
+                    },
                 keepScrim = lens,
             )
         }
-        CompositionLocalProvider(LocalGlassBlurAlpha provides blurAlpha) {
-            Box(
-                Modifier.matchParentSize()
-                    .background(
-                        if (immersive) Color.Transparent
-                        else if (inShade) shadeCard.first
-                        else lerpColor(
-                            when {
-                                lens -> lensFill
-                                glass -> LiquidGlassSurface
-                                else -> CompactGlass
-                            },
-                            SmokyGlass,
-                            f,
-                        )
-                    )
-                    .then(
+        Box(
+            Modifier.matchParentSize()
+                .background(
+                    if (immersive) Color.Transparent
+                    else if (inShade) shadeCard.first
+                    else lerpColor(
                         when {
-                            immersive -> Modifier
-                            inShade ->
-                                if (shadeCard.third <= 0) Modifier
-                                else Modifier.glassBlurRegion(
-                                        RoundedCornerShape(CardCorner),
-                                        material = shadeCard.second,
-                                        radiusPx = shadeCard.third,
-                                    )
-                                    .then(
-                                        if (shadeCard.second != 0) Modifier
-                                        else Modifier.liquidGlassRim(RoundedCornerShape(CardCorner))
-                                    )
-                            else -> Modifier.glassRim(RoundedCornerShape(CardCorner))
-                        }
+                            lens -> lensFill
+                            glass -> LiquidGlassSurface
+                            else -> CompactGlass
+                        },
+                        SmokyGlass,
+                        f,
                     )
-                    .cosStatusGlow(card.title to card.subtitle, CardCorner)
-            )
-        }
+                )
+                .then(
+                    when {
+                        immersive -> Modifier
+                        inShade ->
+                            if (shadeCard.third <= 0) Modifier
+                            else Modifier.glassBlurRegion(
+                                    RoundedCornerShape(CardCorner),
+                                    material = shadeCard.second,
+                                    radiusPx = shadeCard.third,
+                                )
+                                .then(
+                                    if (shadeCard.second != 0) Modifier
+                                    else Modifier.liquidGlassRim(RoundedCornerShape(CardCorner))
+                                )
+                        // The blur behind the card is WallpaperBlur's; a second would double it.
+                        !glass || cosGlass -> Modifier
+                        else -> Modifier.liquidGlassRim(RoundedCornerShape(CardCorner))
+                    }
+                )
+                .cosStatusGlow(card.title to card.subtitle, CardCorner)
+        )
         if (style != LockscreenMediaStyle.DEFAULT && !immersive && !lens && !inShade) {
             StyleBackdrop(card, style, Modifier.matchParentSize())
         }
