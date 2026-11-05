@@ -23,19 +23,30 @@ import android.os.Looper
 import android.os.UserHandle
 import android.provider.Settings
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitVerticalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.verticalDrag
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import com.android.systemui.common.shared.model.Icon
+import com.android.systemui.media.remedia.ui.viewmodel.MediaCardViewModel
 import kotlin.math.roundToInt
 
 object LockscreenMediaExpansion {
@@ -46,6 +57,30 @@ object LockscreenMediaExpansion {
         private set
 
     val progress = Animatable(0f)
+
+    /** Folded into the now bar: the card and notifications give way to the artwork. */
+    var minimized by mutableStateOf(false)
+        private set
+
+    var nowBarEnabled by mutableStateOf(false)
+        private set
+
+    val nowBarProgress = Animatable(0f)
+
+    /** The folded artwork can be turned off, leaving the wallpaper behind the now bar. */
+    var nowBarArtEnabled by mutableStateOf(true)
+        private set
+
+    /** The folded artwork was swiped away; it comes back with the next fold. */
+    var artDismissed by mutableStateOf(false)
+
+    /** Set while the swiped-away artwork fades out, before the layout lets go of it. */
+    var artDismissing by mutableStateOf(false)
+
+    val artFade = Animatable(1f)
+
+    /** The selected player card, kept for the now bar while the card itself is folded away. */
+    var card by mutableStateOf<MediaCardViewModel?>(null)
 
     var supported by mutableStateOf(false)
 
@@ -71,18 +106,55 @@ object LockscreenMediaExpansion {
 
     var thumbnailBounds by mutableStateOf(Rect.Zero)
 
+    var nowBarBounds by mutableStateOf(Rect.Zero)
+
     internal var animateNextChange = false
+
+    internal var animateNowBar = false
 
     private var resolver: ContentResolver? = null
 
     val fraction: Float
         get() = progress.value.coerceIn(0f, 1f)
 
+    val nowBarFraction: Float
+        get() = nowBarProgress.value.coerceIn(0f, 1f)
+
+    /** The fold changes the layout once, halfway. */
+    val nowBarFolded: Boolean
+        get() = nowBarFraction >= 0.5f
+
+    /** How far the second half of the fold has faded the pill and artwork in. */
+    val nowBarReveal: Float
+        get() = ((nowBarFraction - 0.5f) * 2f).coerceIn(0f, 1f)
+
+    /** Either way of showing the large artwork is turned on. */
+    val artEnabled: Boolean
+        get() = enabled || nowBarEnabled
+
     private val canExpand: Boolean
         get() = supported || cardShown
 
-    val target: Boolean
+    val nowBarTarget: Boolean
+        get() = nowBarEnabled && minimized && canExpand && mediaVisible && artwork != null
+
+    val expandedTarget: Boolean
         get() = enabled && expanded && canExpand && mediaVisible && artwork != null
+
+    /** The folded now bar shows the artwork across the screen, following the fold. */
+    val nowBarShowsArt: Boolean
+        get() =
+            nowBarEnabled &&
+                nowBarArtEnabled &&
+                !artDismissed &&
+                nowBarFolded &&
+                canExpand &&
+                mediaVisible &&
+                artwork != null
+
+    /** Once folded halfway, the now bar decides about the artwork. */
+    val target: Boolean
+        get() = nowBarShowsArt || expandedTarget && !(minimized && nowBarFolded)
 
     fun toggle() {
         if (!enabled || !canExpand || artwork == null) return
@@ -90,19 +162,39 @@ object LockscreenMediaExpansion {
     }
 
     fun collapse() {
-        if (expanded) persistExpanded(false)
+        if (minimized) restore() else if (expanded) persistExpanded(false)
+    }
+
+    /** Unfolding returns to the expanded player when it was folded from there. */
+    fun minimize() {
+        if (!nowBarEnabled || artwork == null || minimized) return
+        animateNowBar = true
+        artDismissed = false
+        minimized = true
+        persist(NOW_BAR_MINIMIZED, true)
+    }
+
+    fun restore() {
+        if (!minimized) return
+        animateNowBar = true
+        minimized = false
+        persist(NOW_BAR_MINIMIZED, false)
+    }
+
+    fun dismissArt() {
+        if (!minimized || artDismissed) return
+        artDismissing = true
     }
 
     private fun persistExpanded(value: Boolean) {
         animateNextChange = true
         expanded = value
+        persist(Settings.System.LS_MEDIA_EXPANDED, value)
+    }
+
+    private fun persist(key: String, value: Boolean) {
         resolver?.let {
-            Settings.System.putIntForUser(
-                it,
-                Settings.System.LS_MEDIA_EXPANDED,
-                if (value) 1 else 0,
-                UserHandle.USER_CURRENT,
-            )
+            Settings.System.putIntForUser(it, key, if (value) 1 else 0, UserHandle.USER_CURRENT)
         }
     }
 
@@ -134,6 +226,27 @@ object LockscreenMediaExpansion {
                         0,
                         UserHandle.USER_CURRENT,
                     ) != 0
+                nowBarEnabled =
+                    Settings.System.getIntForUser(
+                        contentResolver,
+                        NOW_BAR,
+                        1,
+                        UserHandle.USER_CURRENT,
+                    ) != 0
+                nowBarArtEnabled =
+                    Settings.System.getIntForUser(
+                        contentResolver,
+                        NOW_BAR_ART,
+                        1,
+                        UserHandle.USER_CURRENT,
+                    ) != 0
+                minimized =
+                    Settings.System.getIntForUser(
+                        contentResolver,
+                        NOW_BAR_MINIMIZED,
+                        0,
+                        UserHandle.USER_CURRENT,
+                    ) != 0
             }
             val observer =
                 object : ContentObserver(Handler(Looper.getMainLooper())) {
@@ -144,6 +257,9 @@ object LockscreenMediaExpansion {
                     Settings.System.LS_MEDIA_EXPAND,
                     Settings.System.LS_MEDIA_EXPANDED,
                     Settings.System.LS_MEDIA_MOTION_ART,
+                    NOW_BAR,
+                    NOW_BAR_MINIMIZED,
+                    NOW_BAR_ART,
                 )
                 .forEach {
                     contentResolver.registerContentObserver(
@@ -157,12 +273,48 @@ object LockscreenMediaExpansion {
         }
     }
 
+    private const val NOW_BAR = "ls_now_bar"
+    private const val NOW_BAR_MINIMIZED = "ls_now_bar_minimized"
+    private const val NOW_BAR_ART = "ls_now_bar_art"
+
+    /** ColorOS folds the cards into the pill in about a third of a second, then shows the pill. */
+    internal val NowBarSpec = tween<Float>(durationMillis = 550, easing = FastOutSlowInEasing)
+
     internal val Spec = spring<Float>(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
 }
 
 internal fun lerp(start: Float, stop: Float, fraction: Float) = start + (stop - start) * fraction
 
 internal fun Float.within(start: Float, end: Float) = ((this - start) / (end - start)).coerceIn(0f, 1f)
+
+/**
+ * Runs [action] on a downward pull of [distance] or more. Only a downward pull is taken, so an
+ * upward swipe still unlocks and, when [enabled] is false, a pull still opens the shade.
+ */
+internal fun Modifier.onPullDown(
+    enabled: () -> Boolean,
+    distance: Dp = 48.dp,
+    action: () -> Unit,
+): Modifier =
+    pointerInput(Unit) {
+        val threshold = distance.toPx()
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            var pulled = 0f
+            val drag =
+                awaitVerticalTouchSlopOrCancellation(down.id) { change, over ->
+                    if (over > 0f && enabled()) {
+                        change.consume()
+                        pulled = over
+                    }
+                } ?: return@awaitEachGesture
+            verticalDrag(drag.id) { change ->
+                pulled += change.positionChange().y
+                change.consume()
+            }
+            if (pulled > threshold) action()
+        }
+    }
 
 internal fun Modifier.collapsible(fraction: () -> Float): Modifier =
     this.layout { measurable, constraints ->
