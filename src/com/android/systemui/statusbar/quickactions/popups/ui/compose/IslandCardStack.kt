@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -177,6 +178,14 @@ private fun StackedCard(
     val swipe = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
     val currentOnDismiss by rememberUpdatedState(onDismiss)
+    var cardWidth by remember { mutableFloatStateOf(0f) }
+    val cardAlpha = remember {
+        {
+            val swipeFade = if (cardWidth > 0f) 1f - abs(swipe.value) / cardWidth else 1f
+            (open.value * 1.6f).coerceAtMost(1f) * swipeFade.coerceIn(0f, 1f)
+        }
+    }
+    val parentGlassAlpha = LocalIslandGlassAlpha.current
 
     AnimatedVisibility(
         visibleState = visibleState,
@@ -195,6 +204,7 @@ private fun StackedCard(
             modifier =
                 Modifier.fillMaxWidth()
                     .padding(bottom = StackGap)
+                    .onSizeChanged { cardWidth = it.width.toFloat() }
                     .graphicsLayer {
                         val f = open.value
                         translationY = -topInStack * (1f - f)
@@ -203,9 +213,7 @@ private fun StackedCard(
                         scaleY = scale
                         transformOrigin = TransformOrigin(0.5f, 0f)
                         translationX = swipe.value
-                        val swipeFade =
-                            if (size.width > 0f) 1f - abs(swipe.value) / size.width else 1f
-                        alpha = (f * 1.6f).coerceAtMost(1f) * swipeFade.coerceIn(0f, 1f)
+                        alpha = cardAlpha()
                     }
                     .pointerInput(chip.chipId) {
                         detectHorizontalDragGestures(
@@ -245,7 +253,11 @@ private fun StackedCard(
                     ),
             propagateMinConstraints = true,
         ) {
-            IslandPopupContent(chip, fillWidth = true)
+            CompositionLocalProvider(
+                LocalIslandGlassAlpha provides { parentGlassAlpha() * cardAlpha() }
+            ) {
+                IslandPopupContent(chip, fillWidth = true)
+            }
         }
     }
 }

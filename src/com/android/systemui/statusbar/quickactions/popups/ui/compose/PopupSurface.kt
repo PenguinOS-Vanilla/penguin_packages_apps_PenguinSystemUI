@@ -25,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
@@ -49,6 +50,13 @@ import com.android.systemui.statusbar.quickactions.popups.shared.DynamicIslandFe
 import com.android.systemui.statusbar.quickactions.popups.shared.DynamicIslandFeatureSettings.POPUP_COLOR_MODE_SOLID_BLACK
 import com.android.systemui.statusbar.quickactions.popups.shared.DynamicIslandFeatureSettings.observeDynamicIslandPopupColorMode
 import com.android.systemui.statusbar.quickactions.popups.shared.DynamicIslandFeatureSettings.readDynamicIslandPopupColorMode
+import kotlin.math.roundToInt
+
+/**
+ * How much of the window blur behind island glass shows. The blur is drawn by the window, not
+ * the layer, so a parent that fades or tucks a card away passes its fade on through this.
+ */
+internal val LocalIslandGlassAlpha = compositionLocalOf<() -> Float> { { 1f } }
 
 @Composable
 private fun Modifier.plainBlurBehind(
@@ -59,6 +67,7 @@ private fun Modifier.plainBlurBehind(
     val view = LocalView.current
     val context = LocalContext.current
     val holder = remember(view) { arrayOfNulls<BackgroundBlurDrawable>(1) }
+    val glassAlpha = LocalIslandGlassAlpha.current
     val overlayColor = tint ?: remember(context) { AxBlurColors.surfaceLightTint(context) }
     val blurEnabled =
         remember(context) {
@@ -90,6 +99,7 @@ private fun Modifier.plainBlurBehind(
         blur.setVisible(true, false)
         blur.setMaterial(PLAIN_BLUR)
         blur.setColor(overlayColor)
+        blur.alpha = (glassAlpha().coerceIn(0f, 1f) * 255).roundToInt()
         blur.setBlurRadius(radius.toPx().toInt())
         blur.setCornerRadius(corner)
         blur.setBounds(0, 0, size.width.toInt(), size.height.toInt())
@@ -114,8 +124,9 @@ fun PopupSurface(
     colorMode: Int = rememberPopupColorMode(),
     content: @Composable () -> Unit,
 ) {
-    if (liquidGlassEnabled()) {
+    if (liquidGlassEnabled() && colorMode != POPUP_COLOR_MODE_SOLID_BLACK) {
         // Liquid glass: blur, a dark tint and the glass rim, like ColorOS 17 live cards.
+        val heavy = colorMode == POPUP_COLOR_MODE_BLUR
         Box(
             modifier =
                 modifier
@@ -123,8 +134,12 @@ fun PopupSurface(
                         shape,
                         // A light frost that keeps what is behind readable, as on ColorOS 17;
                         // tune with debug.lg.island_blur (dp) and debug.lg.island_surface.
-                        tint = LiquidGlassTune.color("island_surface", 0x1AFFFFFF),
-                        radius = LiquidGlassTune.f("island_blur", 14f).dp,
+                        tint =
+                            if (heavy) LiquidGlassTune.color("island_blur_surface", 0x59000000)
+                            else LiquidGlassTune.color("island_surface", 0x1AFFFFFF),
+                        radius =
+                            if (heavy) PopupBlurRadius
+                            else LiquidGlassTune.f("island_blur", 14f).dp,
                     )
                     .liquidGlassRim(shape)
                     .clip(shape)
