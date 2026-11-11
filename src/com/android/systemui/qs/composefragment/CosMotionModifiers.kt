@@ -6,51 +6,78 @@
 package com.android.systemui.qs.composefragment
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import com.android.systemui.penguin.CosFeature
 import com.android.systemui.penguin.rememberCosFeature
+import com.android.systemui.qs.shared.style.LocalGlassBlurAlpha
 import com.android.systemui.qs.ui.composable.LocalQsHostTransition
 import kotlin.math.PI
 import kotlin.math.pow
-import kotlinx.coroutines.delay
 
-private const val STAGGER_MS = 16L
 private const val HIDE_RESPONSE = 0.1f
 
+/** Part of the reveal by which each module starts after the one above it. */
+private const val CASCADE_STEP = 0.07f
+
+/** Modules the cascade is spread over; later ones start with the last. */
+private const val CASCADE_MODULES = 8
+
+private val CascadeDrop = 24.dp
+private val CascadeDropStep = 8.dp
+
+/**
+ * The Control Centre unfolds as a cascade that follows the finger. [index] counts from 1 at the
+ * top.
+ */
 @Composable
 fun Modifier.cosModuleReveal(index: Int): Modifier {
     if (!rememberCosFeature(CosFeature.Shade)) return this
-    var scale by remember { mutableFloatStateOf(0.8f) }
-    var alpha by remember { mutableFloatStateOf(0f) }
-    val scaleSpring = remember { CosHooks.newSpring(0.8f) { scale = it } }
-    val alphaSpring = remember { CosHooks.newSpring(0f) { alpha = it } }
-    if (scaleSpring == null || alphaSpring == null) return this
-
-    val leaving = LocalQsHostTransition.current?.leaving == true
-    LaunchedEffect(leaving) {
-        if (leaving) {
-            scaleSpring.animateTo(0.8f, response = HIDE_RESPONSE)
-            alphaSpring.animateTo(0f, response = HIDE_RESPONSE)
-        } else {
-            delay(index * STAGGER_MS)
-            scaleSpring.animateTo(1f, response = 0.2f + index * 0.01f)
-            alphaSpring.animateTo(1f, response = 0.2f + index * 0.01f)
-        }
-    }
-
+    val transition = LocalQsHostTransition.current ?: return this
+    val drop = with(LocalDensity.current) { (CascadeDrop + CascadeDropStep * (index - 1)).toPx() }
     return graphicsLayer {
+        val p = cascadeProgress(transition.shownProgress(), index)
+        val eased = LinearOutSlowInEasing.transform(p)
+        translationY = -drop * (1f - eased)
+        val scale = 0.9f + 0.1f * eased
         scaleX = scale
         scaleY = scale
-        this.alpha = alpha
+        alpha = cascadeAlpha(p)
     }
+}
+
+private fun cascadeProgress(shown: Float, index: Int): Float {
+    val start = CASCADE_STEP * (index - 1).coerceIn(0, CASCADE_MODULES - 1)
+    val span = 1f - CASCADE_STEP * (CASCADE_MODULES - 1)
+    return ((shown - start) / span).coerceIn(0f, 1f)
+}
+
+private fun cascadeAlpha(p: Float): Float = (p * 1.6f).coerceAtMost(1f)
+
+/** Fades the window blur under a module's tiles with the module. */
+@Composable
+fun CosModuleGlass(index: Int, content: @Composable () -> Unit) {
+    val transition = LocalQsHostTransition.current
+    if (!rememberCosFeature(CosFeature.Shade) || transition == null) {
+        content()
+        return
+    }
+    val outer = LocalGlassBlurAlpha.current
+    CompositionLocalProvider(
+        LocalGlassBlurAlpha provides
+            remember(outer, transition, index) {
+                { outer() * cascadeAlpha(cascadeProgress(transition.shownProgress(), index)) }
+            },
+        content = content,
+    )
 }
 
 @Composable
