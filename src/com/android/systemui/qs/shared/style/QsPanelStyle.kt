@@ -29,7 +29,10 @@ enum class QsPanelStyle(val value: Int) {
 
     ColorOs(5),
 
-    Stock(6);
+    Stock(6),
+
+    /** Lunaris' Modular QS: media and tall sliders, wide tiles, round toggles. */
+    Lunaris(7);
 
     /** Uses AOSP's own tiles and Quick Settings content rather than a Penguin layout. */
     val stockLayout: Boolean

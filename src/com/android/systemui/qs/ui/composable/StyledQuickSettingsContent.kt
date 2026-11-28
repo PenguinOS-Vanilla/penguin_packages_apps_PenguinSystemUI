@@ -211,6 +211,7 @@ fun ContentScope.StyledQuickSettingsContent(
             QsPanelStyle.Harmony -> HarmonyQuickSettingsContent(viewModel, modifier)
             QsPanelStyle.OneUi -> OneUiQuickSettingsContent(viewModel, modifier)
             QsPanelStyle.ColorOs -> ColorOsQuickSettingsContent(viewModel, modifier)
+            QsPanelStyle.Lunaris -> LunarisQuickSettingsContent(viewModel, modifier)
         }
     }
 }
