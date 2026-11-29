@@ -30,7 +30,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -120,11 +119,6 @@ fun StatusBarDynamicIslandChip(
             isPopupShown = viewModel.isPopupShown,
             colorScheme = MaterialTheme.colorScheme,
         )
-    val chipOutline =
-        colors.chipOutline(
-            isPopupShown = viewModel.isPopupShown,
-            colorScheme = MaterialTheme.colorScheme,
-        )
     val view = LocalView.current
     val boundsModifier =
         Modifier.onGloballyPositioned { coordinates ->
@@ -149,7 +143,6 @@ fun StatusBarDynamicIslandChip(
             onTap = hapticOnTap,
             cutoutSpec = cutoutSpec,
             chipContentColor = chipContentColor,
-            chipOutline = chipOutline,
             modifier = modifier.then(boundsModifier),
         )
         return
@@ -238,7 +231,6 @@ fun StatusBarDynamicIslandChip(
                             .clip(chipShape)
                             .background(Color.Black)
                             .cosStatusGlow(viewModel.statusGlowKey(), IslandGlowCorner, capsule = true)
-                            .border(width = 1.dp, color = chipOutline, shape = chipShape)
                     }
                 )
                 .combinedClickable(
@@ -401,7 +393,6 @@ private fun UtilityStatusIslandChip(
     onTap: () -> Unit,
     cutoutSpec: DynamicIslandCutoutSpec,
     chipContentColor: Color,
-    chipOutline: Color,
     modifier: Modifier = Modifier,
 ) {
     val collapseState = rememberDynamicIslandCollapseState(viewModel.isPopupShown)
@@ -501,7 +492,6 @@ private fun UtilityStatusIslandChip(
                 } else Modifier)
                 .clip(RoundedCornerShape(50))
                 .background(Color.Black)
-                .border(width = 1.dp, color = chipOutline, shape = RoundedCornerShape(50))
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,
@@ -952,8 +942,6 @@ internal fun CompanionChip(
     val colors = viewModel.colors
     val chipContentColor =
         colors.chipContent(isPopupShown = false, colorScheme = MaterialTheme.colorScheme)
-    val chipOutline =
-        colors.chipOutline(isPopupShown = false, colorScheme = MaterialTheme.colorScheme)
     val view = LocalView.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -991,7 +979,6 @@ internal fun CompanionChip(
                 .onGloballyPositioned { onBoundsChanged(it.boundsInScreen(view)) }
                 .clip(CircleShape)
                 .background(Color.Black)
-                .border(width = 1.dp, color = chipOutline, shape = CircleShape)
                 .clickable(
                     interactionSource = interactionSource,
                     indication = null,

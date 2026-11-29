@@ -17,14 +17,17 @@
 package com.android.systemui.statusbar.quickactions.popups.ui.compose
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
@@ -36,6 +39,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -49,15 +53,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.android.systemui.penguin.CosFeature
@@ -66,9 +71,9 @@ import com.android.systemui.statusbar.quickactions.popups.ui.model.PopupChipId
 import com.android.systemui.statusbar.quickactions.popups.ui.model.PopupChipModel
 import com.android.systemui.statusbar.quickactions.popups.ui.model.PopupContentModel
 import com.android.systemui.statusbar.quickactions.popups.ui.model.SystemEventKind
+import kotlin.math.abs
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 
 /**
  * Number of concurrently active tasks at which the island starts showing an icon-only companion
@@ -115,25 +120,36 @@ fun StatusBarDynamicIslandContainer(
     var popupOriginBounds by remember { mutableStateOf<Rect?>(null) }
     var lastDirection by remember { mutableIntStateOf(1) }
 
+    // As on iOS, the player moves into the round bubble once another task is running, and the
+    // island pages through the other tasks.
+    val pinnedMedia =
+        if (chips.size >= COMPANION_MIN_TASKS) {
+            chips.firstOrNull { it.chipId == PopupChipId.MediaControl }
+        } else {
+            null
+        }
+    val pagedChips = if (pinnedMedia != null) chips.filter { it !== pinnedMedia } else chips
+
     LaunchedEffect(chips) {
         val currentChipIds = chips.map { it.chipId }
+        val pagedChipIds = pagedChips.map { it.chipId }
         val newestChipId =
             if (knownChipIds.isEmpty()) {
                 null
             } else {
-                currentChipIds.lastOrNull { it !in knownChipIds }
+                pagedChipIds.lastOrNull { it !in knownChipIds }
             }
         selectedChipId =
             when {
                 newestChipId != null -> newestChipId
-                chips.any { it.chipId == selectedChipId } -> selectedChipId
-                else -> chips.firstOrNull()?.chipId
+                selectedChipId in pagedChipIds -> selectedChipId
+                else -> pagedChipIds.firstOrNull()
             }
         knownChipIds = currentChipIds
     }
 
-    val selectedIndex = chips.indexOfFirst { it.chipId == selectedChipId }.coerceAtLeast(0)
-    val selectedChip = chips.getOrNull(selectedIndex)
+    val selectedIndex = pagedChips.indexOfFirst { it.chipId == selectedChipId }.coerceAtLeast(0)
+    val selectedChip = pagedChips.getOrNull(selectedIndex)
     val shownChip = chips.firstOrNull { it.isPopupShown }
 
     val stackChips = remember(chips) { islandCardStack(chips) }
@@ -182,10 +198,10 @@ fun StatusBarDynamicIslandContainer(
     }
 
     fun selectRelative(direction: Int) {
-        if (chips.size <= 1) return
+        if (pagedChips.size <= 1) return
         lastDirection = if (direction >= 0) 1 else -1
-        val newIndex = (selectedIndex + direction).mod(chips.size)
-        val newChip = chips[newIndex]
+        val newIndex = (selectedIndex + direction).mod(pagedChips.size)
+        val newChip = pagedChips[newIndex]
         selectedChipId = newChip.chipId
         if (popupVisible) {
             newChip.showPopup()
@@ -193,17 +209,17 @@ fun StatusBarDynamicIslandContainer(
     }
 
     val showCompanion = chips.size >= COMPANION_MIN_TASKS
-    val companionOnRight = lastDirection >= 0
+    val companionOnRight = pinnedMedia != null || lastDirection >= 0
     val companionChip =
-        if (showCompanion) {
-            chips.getOrNull((selectedIndex + lastDirection).mod(chips.size))
-        } else {
-            null
+        when {
+            !showCompanion -> null
+            pinnedMedia != null -> pinnedMedia
+            else -> pagedChips.getOrNull((selectedIndex + lastDirection).mod(pagedChips.size))
         }
     var naturalCenterX by remember { mutableFloatStateOf(Float.NaN) }
     val companionDiameter = DynamicIslandCompanionDiameter
     val companionBalance = companionDiameter + DynamicIslandCompanionGap
-    val effectivePageCount = if (showCompanion) 1 else chips.size
+    val effectivePageCount = if (showCompanion) 1 else pagedChips.size
 
     Box(
         modifier =
@@ -255,44 +271,69 @@ fun StatusBarDynamicIslandContainer(
             if (chip != null && (selectedChip != null || present)) {
                 val slopPx = with(LocalDensity.current) { 30.dp.toPx() }
                 var dragged by remember { mutableFloatStateOf(0f) }
-                CosIslandShell(
-                    key = chip.chipId,
-                    visible = selectedChip != null && !popupVisible,
-                    hole = cutoutSpec.holeSize,
-                    moons = chips.size > 1,
-                    tall = chip.isCallChip(),
-                    onGone = {
-                        present = false
-                        leaving[0] = null
-                    },
-                    modifier =
-                        Modifier.pointerInput(chips.size, chip.chipId) {
-                            detectHorizontalDragGestures(
-                                onDragStart = { dragged = 0f },
-                                onDragEnd = {
-                                    when {
-                                        chips.size <= 1 && abs(dragged) >= slopPx -> chip.hide()
-                                        dragged <= -slopPx -> selectRelative(1)
-                                        dragged >= slopPx -> selectRelative(-1)
-                                    }
-                                    dragged = 0f
-                                },
-                                onHorizontalDrag = { change, amount ->
-                                    dragged += amount
-                                    if (chips.size > 1) change.consume()
-                                },
-                            )
+                val bubble = companionChip.takeIf { showCompanion }
+                val bubbleDiameter = CosIsland.height(cutoutSpec.holeSize)
+                val bubbleSlot = bubbleDiameter + DynamicIslandCompanionGap
+                val bubbleShown = bubble != null && selectedChip != null && popupAnchorChip == null
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (bubble != null) {
+                        if (companionOnRight) {
+                            Spacer(Modifier.width(bubbleSlot))
+                        } else {
+                            CosIslandBubble(bubble, bubbleShown, bubbleDiameter) {
+                                companionChipBounds = it
+                            }
+                            Spacer(Modifier.width(DynamicIslandCompanionGap))
                         }
-                            .swipeUpToHide(chip.chipId, slopPx) { chip.hide() },
-                ) {
-                    StatusBarDynamicIslandChip(
-                        viewModel = chip,
-                        pageCount = 1,
-                        cutoutSpec = cutoutSpec,
-                        onChipBoundsChanged = { bounds -> mainChipBounds = bounds },
-                        onTap = { if (chip.isPopupShown) chip.hidePopup() else chip.showPopup() },
-                        cos = true,
-                    )
+                    }
+                    CosIslandShell(
+                        key = chip.chipId,
+                        visible = selectedChip != null && !popupVisible,
+                        hole = cutoutSpec.holeSize,
+                        tall = chip.isCallChip(),
+                        onGone = {
+                            present = false
+                            leaving[0] = null
+                        },
+                        modifier =
+                            Modifier.pointerInput(pagedChips.size, chip.chipId) {
+                                detectHorizontalDragGestures(
+                                    onDragStart = { dragged = 0f },
+                                    onDragEnd = {
+                                        when {
+                                            pagedChips.size <= 1 && abs(dragged) >= slopPx -> chip.hide()
+                                            dragged <= -slopPx -> selectRelative(1)
+                                            dragged >= slopPx -> selectRelative(-1)
+                                        }
+                                        dragged = 0f
+                                    },
+                                    onHorizontalDrag = { change, amount ->
+                                        dragged += amount
+                                        if (pagedChips.size > 1) change.consume()
+                                    },
+                                )
+                            }
+                                .swipeUpToHide(chip.chipId, slopPx) { chip.hide() },
+                    ) {
+                        StatusBarDynamicIslandChip(
+                            viewModel = chip,
+                            pageCount = 1,
+                            cutoutSpec = cutoutSpec,
+                            onChipBoundsChanged = { bounds -> mainChipBounds = bounds },
+                            onTap = { if (chip.isPopupShown) chip.hidePopup() else chip.showPopup() },
+                            cos = true,
+                        )
+                    }
+                    if (bubble != null) {
+                        if (companionOnRight) {
+                            Spacer(Modifier.width(DynamicIslandCompanionGap))
+                            CosIslandBubble(bubble, bubbleShown, bubbleDiameter) {
+                                companionChipBounds = it
+                            }
+                        } else {
+                            Spacer(Modifier.width(bubbleSlot))
+                        }
+                    }
                 }
             }
         } else if (selectedChip != null) Row(
@@ -346,8 +387,8 @@ fun StatusBarDynamicIslandContainer(
                 label = "dynamic_island_chip",
             ) { chipId ->
                 val chip = chips.firstOrNull { it.chipId == chipId } ?: return@AnimatedContent
-                var dragAccumulator by remember(chipId, chips.size) { mutableFloatStateOf(0f) }
-                val dragOffset = remember(chipId, chips.size) { Animatable(0f) }
+                var dragAccumulator by remember(chipId, pagedChips.size) { mutableFloatStateOf(0f) }
+                val dragOffset = remember(chipId, pagedChips.size) { Animatable(0f) }
                 val thresholdPx = with(LocalDensity.current) { 36.dp.toPx() }
                 val maxFollowPx = with(LocalDensity.current) { 40.dp.toPx() }
                 val dragScope = rememberCoroutineScope()
@@ -360,12 +401,12 @@ fun StatusBarDynamicIslandContainer(
                     modifier =
                         Modifier.graphicsLayer { translationX = dragOffset.value }
                             .swipeUpToHide(chip.chipId, thresholdPx) { chip.hide() }
-                            .pointerInput(chips.size, chip.chipId) {
+                            .pointerInput(pagedChips.size, chip.chipId) {
                                 detectHorizontalDragGestures(
                                     onDragEnd = {
                                         val switched =
                                             when {
-                                                chips.size <= 1 &&
+                                                pagedChips.size <= 1 &&
                                                     abs(dragAccumulator) >= thresholdPx -> {
                                                     chip.hide()
                                                     true
@@ -417,7 +458,7 @@ fun StatusBarDynamicIslandContainer(
                                             (dragAccumulator * 0.5f)
                                                 .coerceIn(-maxFollowPx, maxFollowPx)
                                         dragScope.launch { dragOffset.snapTo(target) }
-                                        if (chips.size > 1 && abs(dragAccumulator) > 8f) {
+                                        if (pagedChips.size > 1 && abs(dragAccumulator) > 8f) {
                                             change.consume()
                                         }
                                     },
@@ -449,11 +490,35 @@ fun StatusBarDynamicIslandContainer(
                 viewModel = shownChip ?: anchoredChip,
                 isVisible = popupVisible,
                 chipBoundsInScreen = popupOriginBounds,
-                canPage = chips.size > 1 && !stacked,
+                canPage = pagedChips.size > 1 && !stacked,
                 pageDirection = lastDirection,
                 onPage = { direction -> selectRelative(direction) },
                 cos = cos,
                 stackedChips = if (stacked) stackChips else null,
+            )
+        }
+    }
+}
+
+/** The round bubble beside the COS island: the player artwork or the next task, as on iOS. */
+@Composable
+private fun CosIslandBubble(
+    chip: PopupChipModel.Shown,
+    visible: Boolean,
+    diameter: Dp,
+    onBoundsChanged: (Rect) -> Unit,
+) {
+    Box(Modifier.size(diameter), contentAlignment = Alignment.Center) {
+        AnimatedVisibility(
+            visible = visible,
+            enter = scaleIn(tween(300, easing = CosIsland.Move), initialScale = 0.3f) + fadeIn(tween(200)),
+            exit = scaleOut(tween(220, easing = CosIsland.Move), targetScale = 0.3f) + fadeOut(tween(150)),
+        ) {
+            CompanionChip(
+                viewModel = chip,
+                diameter = diameter,
+                onTap = { chip.showPopup() },
+                onBoundsChanged = onBoundsChanged,
             )
         }
     }
