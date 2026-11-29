@@ -7,6 +7,8 @@
 package com.android.systemui.qs.ui.composable
 
 import android.content.BroadcastReceiver
+import com.android.systemui.qs.composefragment.lunarisPageOverflow
+import com.android.systemui.qs.composefragment.lunarisPagerOverflow
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -506,10 +508,13 @@ private fun LunarisCircleGrid(tiles: List<TileViewModel>, column: Dp, rows: Int)
             state = pager,
             // A single page has nothing to scroll; leave sideways swipes to the panel switch.
             userScrollEnabled = pages.size > 1,
-            modifier = Modifier.fillMaxWidth().height(column * rows + LunarisGap * (rows - 1)),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .lunarisPagerOverflow()
+                    .height(column * rows + LunarisGap * (rows - 1)),
             verticalAlignment = Alignment.Top,
         ) { page ->
-            Column(verticalArrangement = spacedBy(LunarisGap)) {
+            Column(Modifier.lunarisPageOverflow(), verticalArrangement = spacedBy(LunarisGap)) {
                 pages[page].chunked(LunarisColumns).forEachIndexed { rowIndex, row ->
                     Row(
                         Modifier.lunarisRow(motion, LunarisControlRows + rowIndex)

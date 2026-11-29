@@ -17,6 +17,8 @@
 package com.android.systemui.qs.ui.composable
 
 import android.content.res.Configuration
+import com.android.systemui.qs.composefragment.lunarisPageOverflow
+import com.android.systemui.qs.composefragment.lunarisPagerOverflow
 import android.database.ContentObserver
 import android.os.Handler
 import android.os.Looper
@@ -433,6 +435,7 @@ private fun ContentScope.PenguinGridPages(
                 Modifier.fillMaxWidth()
                     .height(pageHeight)
                     .padding(horizontal = horizontalMargin)
+                    .lunarisPagerOverflow()
                     .graphicsLayer {
                         val f = progress.value
                         alpha = 1f - f
@@ -445,7 +448,7 @@ private fun ContentScope.PenguinGridPages(
                 pages[page],
                 columns = columns,
                 modifier =
-                    Modifier.pointerInput(Unit) {
+                    Modifier.lunarisPageOverflow().pointerInput(Unit) {
                         detectTapGestures(
                             onLongPress = {
                                 closeExpansions()

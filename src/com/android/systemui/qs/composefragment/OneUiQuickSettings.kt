@@ -260,10 +260,11 @@ fun OneUiTogglesCard(
         HorizontalPager(
             state = pagerState,
             userScrollEnabled = interactive,
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().lunarisPagerOverflow(),
         ) { page ->
             Column(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+                modifier =
+                    Modifier.lunarisPageOverflow().fillMaxWidth().padding(horizontal = 14.dp),
                 verticalArrangement = spacedBy(12.dp),
             ) {
                 pages[page].chunked(OneUiToggleColumns).let { chunks ->

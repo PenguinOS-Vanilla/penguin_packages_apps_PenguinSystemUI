@@ -8,6 +8,7 @@ package com.android.systemui.qs.composefragment
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -16,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import com.android.compose.modifiers.padding as dynamicPadding
 import com.android.systemui.penguin.CosFeature
 import com.android.systemui.penguin.rememberCosFeature
 import com.android.systemui.qs.shared.style.LocalGlassBlurAlpha
@@ -92,3 +94,16 @@ fun Modifier.cosHeaderHide(leaving: Boolean): Modifier {
     }
     return graphicsLayer { this.alpha = alpha.value }
 }
+
+/** Lunaris' qsPanelSwipeOverflow for a pager; pad its pages with [lunarisPageOverflow]. */
+@Composable
+fun Modifier.lunarisPagerOverflow(): Modifier {
+    val overflow = com.android.systemui.penguin.lunarisSwipeOverflow()
+    return if (overflow.value == 0f) this
+    else dynamicPadding(horizontal = { -overflow.roundToPx() })
+}
+
+/** Pads a page of a pager widened by [lunarisPagerOverflow] back to the pager's own width. */
+@Composable
+fun Modifier.lunarisPageOverflow(): Modifier =
+    padding(horizontal = com.android.systemui.penguin.lunarisSwipeOverflow())

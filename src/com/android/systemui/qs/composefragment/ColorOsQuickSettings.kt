@@ -519,10 +519,13 @@ fun ColorOsTileGrid(tiles: List<TileViewModel>, modifier: Modifier = Modifier) {
             modifier =
                 Modifier.cosSwitchRow()
                     .fillMaxWidth()
+                    .lunarisPagerOverflow()
                     .height(ColorOsTileRowHeight * rows + ColorOsGridHeadroom),
             verticalAlignment = Alignment.Top,
         ) { page ->
-            Column(Modifier.fillMaxWidth().padding(top = ColorOsGridHeadroom)) {
+            Column(
+                Modifier.lunarisPageOverflow().fillMaxWidth().padding(top = ColorOsGridHeadroom)
+            ) {
                 pages[page].chunked(ColorOsColumns).forEachIndexed { rowIndex, row ->
                     Row(
                         Modifier.cosModuleReveal(4 + rowIndex)

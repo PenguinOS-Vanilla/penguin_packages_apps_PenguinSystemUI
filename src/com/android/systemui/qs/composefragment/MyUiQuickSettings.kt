@@ -241,8 +241,12 @@ fun MyUiTileGrid(
         if (!listening) pagerState.scrollToPage(0)
     }
     Column(modifier = modifier.fillMaxWidth(), verticalArrangement = spacedBy(gap)) {
-        HorizontalPager(state = pagerState, pageSpacing = gap) { page ->
-            MyUiTilePage(pages[page], columns, gap, rows)
+        HorizontalPager(
+            state = pagerState,
+            pageSpacing = gap,
+            modifier = Modifier.lunarisPagerOverflow(),
+        ) { page ->
+            Box(Modifier.lunarisPageOverflow()) { MyUiTilePage(pages[page], columns, gap, rows) }
         }
         PagerDots(
             pagerState = pagerState,
