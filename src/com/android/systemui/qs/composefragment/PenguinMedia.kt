@@ -16,6 +16,8 @@
 
 package com.android.systemui.qs.composefragment
 
+import com.android.systemui.penguin.LocalLunarisSwitchArc
+import com.android.systemui.penguin.lunarisSwitchRow
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -164,7 +166,7 @@ fun PenguinMediaCard(
         PenguinMediaCardContent(
             viewModelFactory,
             behavior,
-            modifier,
+            modifier.lunarisSwitchRow(LocalLunarisSwitchArc.current),
             square,
             large,
             height,
@@ -1068,7 +1070,7 @@ fun MyUiMediaCard(
     interactive: Boolean = true,
 ) {
     CompositionLocalProvider(LocalMediaCardInteractive provides interactive) {
-        MyUiMediaCardContent(viewModelFactory, behavior, modifier)
+        MyUiMediaCardContent(viewModelFactory, behavior, modifier.lunarisSwitchRow(LocalLunarisSwitchArc.current))
     }
 }
 

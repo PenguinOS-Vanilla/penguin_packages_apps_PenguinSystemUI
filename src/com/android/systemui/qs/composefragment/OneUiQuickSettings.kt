@@ -16,6 +16,8 @@
 
 package com.android.systemui.qs.composefragment
 
+import com.android.systemui.penguin.LocalLunarisSwitchArc
+import com.android.systemui.penguin.lunarisSwitchRow
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.database.ContentObserver
@@ -249,7 +251,7 @@ fun OneUiTogglesCard(
     val perPage = OneUiToggleColumns * rows
     val pages = remember(tiles, perPage) { tiles.chunked(perPage).ifEmpty { listOf(emptyList()) } }
     val pagerState = rememberPagerState(pageCount = { pages.size })
-    Box(modifier = modifier.fillMaxWidth()) {
+    Box(modifier = modifier.lunarisSwitchRow(LocalLunarisSwitchArc.current).fillMaxWidth()) {
     Column(
         modifier = Modifier.fillMaxWidth().oneUiCard().padding(top = 14.dp, bottom = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -353,11 +355,11 @@ fun OneUiTileControl(
 ) {
     ListenTo(listOf(tile))
     if (wide) {
-        Box(modifier.fillMaxSize().then(if (interactive) Modifier else Modifier.gesturesOff())) {
+        Box(modifier.lunarisSwitchRow(LocalLunarisSwitchArc.current).fillMaxSize().then(if (interactive) Modifier else Modifier.gesturesOff())) {
             OneUiPill(tile, Modifier.fillMaxSize())
         }
     } else {
-        Box(modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(modifier.lunarisSwitchRow(LocalLunarisSwitchArc.current).fillMaxSize(), contentAlignment = Alignment.Center) {
             val (uiState, icon) = rememberTileState(tile)
             val details = LocalQsTileDetails.current
             Box(

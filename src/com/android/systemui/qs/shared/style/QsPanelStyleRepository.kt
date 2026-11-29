@@ -38,7 +38,7 @@ constructor(
         combine(
                 secureSettingsRepository.intSetting(
                     QsPanelStyle.SETTING_NAME,
-                    QsPanelStyle.Penguin.value,
+                    QsPanelStyle.DEFAULT.value,
                 ),
                 secureSettingsRepository.boolSetting(
                     QsPanelStyle.ONE_UI_SETTING_NAME,

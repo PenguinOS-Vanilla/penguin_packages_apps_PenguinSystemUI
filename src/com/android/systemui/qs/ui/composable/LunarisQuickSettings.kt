@@ -340,7 +340,7 @@ private fun LunarisIdleMedia() {
             horizontalArrangement = Arrangement.SpaceEvenly,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            listOf(R.drawable.ic_media_prev, R.drawable.ic_media_play_button, R.drawable.ic_media_next)
+            listOf(R.drawable.ic_media_prev, R.drawable.ic_penguin_media_play, R.drawable.ic_media_next)
                 .forEach { res ->
                     Icon(
                         painter = androidx.compose.ui.res.painterResource(res),

@@ -15,8 +15,8 @@ import com.android.compose.animation.scene.TransitionBuilder
 import com.android.systemui.notifications.ui.composable.NotificationsShade
 import com.android.systemui.penguin.PANEL_SWITCH_FADE_IN_START
 import com.android.systemui.penguin.PANEL_SWITCH_FADE_OUT_END
-import com.android.systemui.penguin.SLIDE_SWITCH_FADE_IN_START
-import com.android.systemui.penguin.SLIDE_SWITCH_FADE_OUT_END
+import com.android.systemui.penguin.LunarisSettleSpec
+import com.android.systemui.penguin.LunarisSwitchEasing
 import com.android.systemui.qs.ui.composable.QuickSettingsShade
 import kotlin.math.PI
 
@@ -28,25 +28,17 @@ fun cosSpring(response: Double, durationScale: Double): SpringSpec<Float> =
     )
 
 fun TransitionBuilder.cosNotificationsToQuickSettingsSwitch() {
-    spec =
-        spring(
-            dampingRatio = 1f - SWITCH_BOUNCE,
-            stiffness = (2 * PI / SWITCH_RESPONSE).let { it * it }.toFloat(),
-            visibilityThreshold = Spring.DefaultDisplacementThreshold,
-        )
+    // Lunaris' panel switch (LunarisQsPanelSwipeController): the panels slide a full width and
+    // cross-fade with smoothstep over the whole switch, and a release settles in 180-420 ms with
+    // the finger's speed carried into the curve.
+    spec = LunarisSettleSpec()
     releaseSpec = spec
-    translate(NotificationsShade.Elements.Panel, Edge.Start)
+    // The panels themselves stay: their content slides and fades inside them (OverlayShade's
+    // Panel), over a background that only fades, like Lunaris' shared shade background.
     translate(NotificationsShade.Elements.StatusBar, Edge.Start)
-    translate(QuickSettingsShade.Elements.Panel, Edge.End)
     translate(QuickSettingsShade.Elements.StatusBar, Edge.End)
-    // Like turning a page: the panel being left fades as it slides away and the other one
-    // fades in as it slides in, so the two never read as empty halves of the screen.
-    fractionRange(end = SLIDE_SWITCH_FADE_OUT_END) {
-        fade(NotificationsShade.Elements.Panel)
+    fractionRange(easing = LunarisSwitchEasing) {
         fade(NotificationsShade.Elements.StatusBar)
-    }
-    fractionRange(start = SLIDE_SWITCH_FADE_IN_START) {
-        fade(QuickSettingsShade.Elements.Panel)
         fade(QuickSettingsShade.Elements.StatusBar)
     }
 }
@@ -67,7 +59,5 @@ fun TransitionBuilder.cosPanelSwitchFade(
     fade(toStatusBar)
 }
 
-private const val SWITCH_RESPONSE = 0.2
-private const val SWITCH_BOUNCE = 0.05f
 private const val PANEL_SWITCH_RESPONSE = 0.3
 private val PanelSwitchDrop = 56.dp

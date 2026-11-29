@@ -16,6 +16,8 @@
 
 package com.android.systemui.qs.composefragment
 
+import com.android.systemui.penguin.LocalLunarisSwitchArc
+import com.android.systemui.penguin.lunarisSwitchRow
 import android.service.quicksettings.Tile
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -185,6 +187,7 @@ fun MyUiTile(tile: TileViewModel, modifier: Modifier = Modifier) {
     Column(
         modifier =
             modifier
+                .lunarisSwitchRow(LocalLunarisSwitchArc.current)
                 .aspectRatio(MyUiTileAspect)
                 .glassPress()
                 .clip(RoundedCornerShape(TileCorner))

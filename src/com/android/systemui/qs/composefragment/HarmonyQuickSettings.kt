@@ -16,6 +16,8 @@
 
 package com.android.systemui.qs.composefragment
 
+import com.android.systemui.penguin.LocalLunarisSwitchArc
+import com.android.systemui.penguin.lunarisSwitchRow
 import android.service.quicksettings.Tile
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.animateContentSize
@@ -255,6 +257,7 @@ fun HarmonyTogglesCard(
     Column(
         modifier =
             modifier
+                .lunarisSwitchRow(LocalLunarisSwitchArc.current)
                 .fillMaxWidth()
                 .harmonyCard()
                 .animateContentSize()

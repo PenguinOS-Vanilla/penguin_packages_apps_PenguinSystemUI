@@ -109,7 +109,7 @@ fun ContentScope.ControlCentreTop(
         ShadeStatusRow(
             viewModel.shadeHeaderViewModel,
             Modifier.padding(horizontal = 4.dp),
-            onDarkGlass = colorOs,
+            onDarkGlass = colorOs && com.android.systemui.penguin.rememberShadeBlur(),
         )
     }
 }

@@ -185,7 +185,7 @@ fun secureIntSetting(key: String, default: Int): Int {
 @Composable
 fun effectiveQsPanelStyle(): QsPanelStyle =
     QsPanelStyle.effective(
-        secureIntSetting(QsPanelStyle.SETTING_NAME, QsPanelStyle.Penguin.value),
+        secureIntSetting(QsPanelStyle.SETTING_NAME, QsPanelStyle.DEFAULT.value),
         secureIntSetting(QsPanelStyle.ONE_UI_SETTING_NAME, 0) != 0,
     )
 

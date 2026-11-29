@@ -5,6 +5,8 @@
 
 package com.android.systemui.qs.composefragment
 
+import com.android.systemui.penguin.LocalLunarisSwitchArc
+import com.android.systemui.penguin.lunarisSwitchRow
 import com.android.systemui.penguin.CosFeature
 import com.android.systemui.penguin.rememberCosFeature
 import com.android.systemui.qs.shared.style.QsPanelStyle
@@ -648,6 +650,7 @@ fun VerticalSlider(
 
     Box(
         modifier = modifier
+            .lunarisSwitchRow(LocalLunarisSwitchArc.current)
             .then(housingWidth?.let { Modifier.width(it) } ?: Modifier.fillMaxWidth())
             .height(housingHeight)
             .clip(
@@ -708,6 +711,7 @@ fun HorizontalSlider(
     BoxWithConstraints(
         modifier =
             modifier
+                .lunarisSwitchRow(LocalLunarisSwitchArc.current)
                 .fillMaxWidth()
                 .height(housingHeight)
                 .clip(RoundedCornerShape(percent = 50))

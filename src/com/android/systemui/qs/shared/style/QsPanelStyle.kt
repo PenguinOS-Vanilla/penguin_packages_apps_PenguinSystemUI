@@ -43,8 +43,15 @@ enum class QsPanelStyle(val value: Int) {
 
         const val ONE_UI_SETTING_NAME = "qs_oneui_experimental"
 
+        /** The style used when none is set: AOSP's own panel, called Default in Laboratory. */
+        val DEFAULT = Stock
+
+        // The older Default and the Lunaris styles are not offered for now; both read as Stock.
+        private val HIDDEN = setOf(0, 7)
+
         fun fromValue(value: Int): QsPanelStyle =
-            entries.firstOrNull { it.value == value && it != OneUi } ?: Penguin
+            if (value in HIDDEN) DEFAULT
+            else entries.firstOrNull { it.value == value && it != OneUi } ?: DEFAULT
 
         fun effective(chosen: Int, oneUi: Boolean): QsPanelStyle =
             if (oneUi) OneUi else fromValue(chosen)

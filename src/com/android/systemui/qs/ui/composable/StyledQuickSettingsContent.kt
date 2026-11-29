@@ -211,7 +211,13 @@ fun ContentScope.StyledQuickSettingsContent(
             QsPanelStyle.Harmony -> HarmonyQuickSettingsContent(viewModel, modifier)
             QsPanelStyle.OneUi -> OneUiQuickSettingsContent(viewModel, modifier)
             QsPanelStyle.ColorOs -> ColorOsQuickSettingsContent(viewModel, modifier)
-            QsPanelStyle.Lunaris -> LunarisQuickSettingsContent(viewModel, modifier)
+            QsPanelStyle.Lunaris ->
+                // Bows its rows itself, by row, as Lunaris' own panel does.
+                CompositionLocalProvider(
+                    com.android.systemui.penguin.LocalLunarisSwitchArc provides null
+                ) {
+                    LunarisQuickSettingsContent(viewModel, modifier)
+                }
         }
     }
 }

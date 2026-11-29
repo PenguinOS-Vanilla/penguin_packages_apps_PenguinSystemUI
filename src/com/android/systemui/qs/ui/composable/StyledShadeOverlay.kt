@@ -342,6 +342,7 @@ fun ContentScope.StyledOverlayHost(
     // The COS shade glass is dark in both themes, so use the dark palette.
     val darkGlass =
         rememberCosFeature(CosFeature.Shade) &&
+            com.android.systemui.penguin.rememberShadeBlur() &&
             containerViewModel.panelStyle != QsPanelStyle.ColorOs
     CompositionLocalProvider(
         LocalGlassBlurAllowed provides allowed,
