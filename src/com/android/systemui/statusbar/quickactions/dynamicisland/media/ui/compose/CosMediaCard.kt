@@ -66,6 +66,7 @@ import com.android.systemui.common.ui.compose.Icon as UiIconView
 import com.android.systemui.media.controls.shared.model.MediaAction
 import com.android.systemui.statusbar.quickactions.dynamicisland.media.shared.model.MediaControlChipModel
 import com.android.systemui.qs.composefragment.cosSeekGlow
+import com.android.systemui.statusbar.quickactions.popups.ui.compose.LocalIslandCardPadding
 import com.android.systemui.statusbar.quickactions.popups.ui.compose.rememberAlbumArtAccent
 import com.android.systemui.statusbar.quickactions.popups.ui.compose.rememberCosArtTint
 import java.util.concurrent.ConcurrentHashMap
@@ -138,7 +139,8 @@ fun CosMediaCard(model: MediaControlChipModel, modifier: Modifier = Modifier) {
             .clip(shape)
             .background(CosMediaCard.Fill)
             .background(tint)
-            .border(1.dp, CosMediaCard.Stroke, shape),
+            .border(1.dp, CosMediaCard.Stroke, shape)
+            .padding(LocalIslandCardPadding.current),
     )
 }
 

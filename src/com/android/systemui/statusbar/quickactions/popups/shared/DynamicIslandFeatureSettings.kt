@@ -57,6 +57,21 @@ object DynamicIslandFeatureSettings {
     const val POPUP_COLOR_MODE = "status_bar_dynamic_island_popup_color_mode"
     const val LOCKSCREEN = "status_bar_dynamic_island_lockscreen"
 
+    /** Open cards from the top of the capsule, over the camera cutout, instead of below it. */
+    const val COVER_CUTOUT = "status_bar_dynamic_island_cover_cutout"
+    /** Extra vertical offset of opened cards, in dp. */
+    const val CARD_TOP_OFFSET = "status_bar_dynamic_island_card_top_offset"
+    /** Space between opened cards and the left and right screen edges, in dp. */
+    const val CARD_SIDE_MARGIN = "status_bar_dynamic_island_card_side_margin"
+    /** Extra padding inside opened cards, in dp. */
+    const val CARD_PADDING = "status_bar_dynamic_island_card_padding"
+
+    const val CARD_TOP_OFFSET_MIN = -24
+    const val CARD_TOP_OFFSET_MAX = 100
+    const val CARD_SIDE_MARGIN_DEFAULT = 8
+    const val CARD_SIDE_MARGIN_MAX = 48
+    const val CARD_PADDING_MAX = 24
+
     const val POPUP_COLOR_MODE_DEFAULT = 0
     const val POPUP_COLOR_MODE_BLUR = 1
     const val POPUP_COLOR_MODE_SOLID_BLACK = 2
@@ -85,6 +100,27 @@ object DynamicIslandFeatureSettings {
                 UserHandle.USER_ALL,
             )
             trySend(context.contentResolver.readDynamicIslandPopupColorMode())
+            awaitClose { context.contentResolver.unregisterContentObserver(observer) }
+        }
+
+    fun ContentResolver.readDynamicIslandInt(key: String, defaultValue: Int): Int =
+        Settings.System.getIntForUser(this, key, defaultValue, UserHandle.USER_CURRENT)
+
+    fun observeDynamicIslandInt(context: Context, key: String, defaultValue: Int): Flow<Int> =
+        callbackFlow {
+            val observer =
+                object : ContentObserver(Handler(Looper.getMainLooper())) {
+                    override fun onChange(selfChange: Boolean) {
+                        trySend(context.contentResolver.readDynamicIslandInt(key, defaultValue))
+                    }
+                }
+            context.contentResolver.registerContentObserver(
+                Settings.System.getUriFor(key),
+                false,
+                observer,
+                UserHandle.USER_ALL,
+            )
+            trySend(context.contentResolver.readDynamicIslandInt(key, defaultValue))
             awaitClose { context.contentResolver.unregisterContentObserver(observer) }
         }
 

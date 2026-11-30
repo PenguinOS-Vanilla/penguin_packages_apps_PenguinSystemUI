@@ -118,6 +118,8 @@ fun StatusBarPopup(
     val statusBarHeightPx =
         with(density) { dimensionResource(R.dimen.status_bar_height).roundToPx() }
     val edgePaddingPx = with(density) { PopupEdgePadding.roundToPx() }
+    val cardLayout = rememberIslandCardLayout()
+    val topOffsetPx = with(density) { cardLayout.topOffset.roundToPx() }
     val cameraBottomPx = LocalView.current.rootWindowInsets?.displayCutout?.let { cutout ->
         cutout.boundingRectTop.takeUnless { it.isEmpty }?.bottom
     }
@@ -125,7 +127,15 @@ fun StatusBarPopup(
     // The capsule is drawn over the camera with a translation, away from where it is laid out.
     val chipCenterX = chipBoundsInScreen?.center?.x
     val positionProvider =
-        remember(popupTopPx, chipCenterX, cameraBottomPx, statusBarHeightPx, edgePaddingPx) {
+        remember(
+            popupTopPx,
+            chipCenterX,
+            cameraBottomPx,
+            statusBarHeightPx,
+            edgePaddingPx,
+            cardLayout.coverCutout,
+            topOffsetPx,
+        ) {
             object : PopupPositionProvider {
                 override fun calculatePosition(
                     anchorBounds: IntRect,
@@ -146,8 +156,13 @@ fun StatusBarPopup(
                             },
                         y =
                             if (popupTopPx != null) {
-                                (popupTopPx - edgePaddingPx).coerceAtLeast(cameraBottomPx ?: 0)
-                            } else anchorBounds.top + statusBarHeightPx,
+                                // Over the cutout the card opens from the top of the capsule.
+                                val top = popupTopPx - edgePaddingPx
+                                (if (cardLayout.coverCutout) top
+                                    else top.coerceAtLeast(cameraBottomPx ?: 0))
+                                    .plus(topOffsetPx)
+                                    .coerceAtLeast(-edgePaddingPx)
+                            } else anchorBounds.top + statusBarHeightPx + topOffsetPx,
                     )
             }
         }
@@ -388,7 +403,7 @@ fun StatusBarPopup(
 
             Box(
                 modifier =
-                    Modifier.padding(PopupEdgePadding)
+                    Modifier.padding(horizontal = cardLayout.sideMargin, vertical = PopupEdgePadding)
                         .wrapContentSize()
                         .onGloballyPositioned { coordinates ->
                             popupBoundsInScreen = coordinates.boundsInScreen(popupView)
@@ -506,7 +521,10 @@ fun StatusBarPopup(
                             .graphicsLayer { translationX = pageFollow.value }
                 ) {
                     if (stackedChips != null) {
-                        CompositionLocalProvider(LocalIslandGlassAlpha provides glassAlpha) {
+                        CompositionLocalProvider(
+                            LocalIslandGlassAlpha provides glassAlpha,
+                            LocalIslandCardPadding provides cardLayout.padding,
+                        ) {
                             IslandCardStack(
                                 chips = stackedChips,
                                 isVisible = isVisible,
@@ -531,7 +549,10 @@ fun StatusBarPopup(
                         },
                         label = "island_popup_pager",
                     ) { chip ->
-                        CompositionLocalProvider(LocalIslandGlassAlpha provides glassAlpha) {
+                        CompositionLocalProvider(
+                            LocalIslandGlassAlpha provides glassAlpha,
+                            LocalIslandCardPadding provides cardLayout.padding,
+                        ) {
                             IslandPopupContent(chip)
                         }
                     }
