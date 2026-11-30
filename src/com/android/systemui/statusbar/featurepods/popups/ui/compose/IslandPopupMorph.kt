@@ -200,10 +200,12 @@ internal fun IslandPopupMorph(
                 rootSize.width / 2f + fallbackHeight,
                 topInsetPx - gap,
             )
+    val cardPlacement = rememberLunarisBarCardPlacement()
     val targetTop =
-        (if (settings.expandedMode == 0) origin.top
+        (if (cardPlacement.coverCutout || settings.expandedMode == 0) origin.top
             else maxOf(origin.bottom + gap, topInsetPx.toFloat()))
-            .coerceAtLeast(0f)
+            .plus(cardPlacement.topOffsetPx)
+                .coerceAtLeast(0f)
     val targetLeft =
         lunarisBarPopupLeft(
             origin.center.x,

@@ -158,10 +158,12 @@ internal fun LunarisBarPopupMotion(
                 rootSize.width / 2f + fallback,
                 topInsetPx.toFloat(),
             )
+    val cardPlacement = rememberLunarisBarCardPlacement()
     val targetTop =
-        (if (settings.expandedMode == 0) origin.top
+        (if (cardPlacement.coverCutout || settings.expandedMode == 0) origin.top
             else maxOf(origin.bottom + gap, topInsetPx.toFloat()))
-            .coerceIn(0f, (rootSize.height - margin).coerceAtLeast(0).toFloat())
+            .plus(cardPlacement.topOffsetPx)
+                .coerceIn(0f, (rootSize.height - margin).coerceAtLeast(0).toFloat())
     val targetLeft =
         lunarisBarPopupLeft(
             origin.center.x,

@@ -103,6 +103,9 @@ internal fun lunarisBarScaledShape(shape: Shape, width: Float, height: Float): S
         }
     }
 
+/** How much of the window blur behind expanded surfaces shows. */
+internal val LocalLunarisBarBlurAlpha = androidx.compose.runtime.compositionLocalOf { 1f }
+
 @Composable
 internal fun LunarisBarSurface(
     modifier: Modifier = Modifier,
@@ -163,7 +166,7 @@ internal fun LunarisBarSurface(
                     overlayColor = surfaceColor.copy(alpha = surfaceColor.alpha * 0.55f).toArgb(),
                     fallbackColor = surfaceColor.toArgb(),
                     modifier = Modifier.matchParentSize(),
-                    blurAlpha = blurAlpha,
+                    blurAlpha = blurAlpha * LocalLunarisBarBlurAlpha.current,
                 )
             }
             CompositionLocalProvider(LocalContentColor provides foreground) { content() }

@@ -201,6 +201,7 @@ internal fun RedesignedMediaPopupBackground(shape: Shape) {
         overlayColor = 0x750E0E10,
         fallbackColor = 0xE6141416.toInt(),
         modifier = Modifier.fillMaxSize(),
+        blurAlpha = LocalLunarisBarBlurAlpha.current,
     )
 }
 

@@ -99,10 +99,12 @@ internal fun ColorOsPopupMotion(
                 rootSize.width / 2f + fallback,
                 (topInsetPx - gap).toFloat(),
             )
+    val cardPlacement = rememberLunarisBarCardPlacement()
     val targetTop =
-        (if (settings.expandedMode == 0) origin.top
+        (if (cardPlacement.coverCutout || settings.expandedMode == 0) origin.top
             else maxOf(origin.bottom + gap, topInsetPx.toFloat()))
-            .coerceIn(0f, (rootSize.height - margin).coerceAtLeast(0).toFloat())
+            .plus(cardPlacement.topOffsetPx)
+                .coerceIn(0f, (rootSize.height - margin).coerceAtLeast(0).toFloat())
     val targetLeft =
         lunarisBarPopupLeft(
             origin.center.x,
@@ -253,6 +255,7 @@ internal fun ColorOsPopupMotion(
                 }
                 .notificationPopupSwipe(swipe, isVisible, frame),
         content = {
+            CompositionLocalProvider(LocalLunarisBarBlurAlpha provides if (ready) bodyAlpha else 0f) {
             Box(
                 Modifier.drawWithContent {
                         drawContent()
@@ -270,6 +273,7 @@ internal fun ColorOsPopupMotion(
                 LunarisBarSurface(
                     shape = popupShape,
                     blurAlpha = if (swipe != null) surfaceAlpha else 1f,
+                    // LocalLunarisBarBlurAlpha (the body fade) applies on top.
                     background =
                         if (useRedesignedMediaBackground) {
                             {
@@ -300,6 +304,7 @@ internal fun ColorOsPopupMotion(
                 ) {
                     secondaryContent()
                 }
+            }
             }
         },
     ) { measurables, constraints ->
