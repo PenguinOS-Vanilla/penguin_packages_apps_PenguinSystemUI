@@ -415,7 +415,14 @@ private fun ContentScope.PenguinGridPages(
                 .thenIf(wideFit != null) { Modifier.onSizeChanged { wideFit?.bodyPx = it.height } }
                 .sysuiResTag("quick_settings_panel")
     ) {
-        Box(Modifier.fillMaxWidth().then(if (settled) Modifier.animateContentSize() else Modifier)) {
+        // animateContentSize clips to its bounds, which cut the tile rows bowing past the panel
+        // during the panel switch; widen its clip by the switch overflow and pad the content back.
+        Box(
+            Modifier.fillMaxWidth()
+                .lunarisPagerOverflow()
+                .then(if (settled) Modifier.animateContentSize() else Modifier)
+                .lunarisPageOverflow()
+        ) {
         val panelBlurAlpha = LocalGlassBlurAlpha.current
         val gridBlurAlpha =
             remember(panelBlurAlpha) { { panelBlurAlpha() * (1f - progress.value) } }
