@@ -79,6 +79,9 @@ sealed class IslandEvent(open val priority: Int, val id: String) : Comparable<Is
         val leftBatteryLevel: Int? = null,
         val rightBatteryLevel: Int? = null,
         val caseBatteryLevel: Int? = null,
+        val leftCharging: Boolean = false,
+        val rightCharging: Boolean = false,
+        val caseCharging: Boolean = false,
     ) : IslandEvent(priority = 60, id = "bluetooth") {
         override fun withoutDrawables() = copy(deviceIcon = null, deviceImage = null)
     }
@@ -287,6 +290,7 @@ sealed class IslandEvent(open val priority: Int, val id: String) : Comparable<Is
         val actions: List<NotificationAction> = emptyList(),
         val connected: Boolean = false,
         val controls: CallControls = CallControls(),
+        val createdAt: Long = System.currentTimeMillis(),
     ) : IslandEvent(priority = 100, id = "call_${sbn.key}") {
         override val behavior = EventBehavior(autoDismissMs = null, suppressOnDismiss = false)
         override fun withoutDrawables() = copy(appIcon = null, callerPhoto = null)

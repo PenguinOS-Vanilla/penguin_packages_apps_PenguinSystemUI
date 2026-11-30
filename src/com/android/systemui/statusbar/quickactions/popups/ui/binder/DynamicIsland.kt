@@ -5,6 +5,10 @@
 
 package com.android.systemui.statusbar.quickactions.popups.ui.binder
 
+import androidx.compose.runtime.mutableStateOf
+import com.android.systemui.statusbar.featurepods.popups.ui.compose.StatusBarDynamicIslandContainer as LunarisBarContainer
+import com.android.systemui.statusbar.featurepods.popups.ui.view.DynamicIslandIconFader as LunarisBarIconFader
+import com.android.systemui.statusbar.featurepods.popups.ui.viewmodel.StatusBarPopupChipsViewModelStore as LunarisBarChipsStore
 import android.content.Context
 import android.database.ContentObserver
 import android.graphics.Color
@@ -48,6 +52,7 @@ class DynamicIsland
 @Inject
 constructor(
     private val chipsViewModelStore: DynamicIslandChipsViewModelStore,
+    private val lunarisBarStore: LunarisBarChipsStore,
     private val keyguardViewBinder: KeyguardDynamicIslandViewBinder,
     private val appHandles: Optional<AppHandles>,
     @Main private val mainExecutor: Executor,
@@ -61,20 +66,29 @@ constructor(
         val context = statusBar.context
         val overlap = StatusIconOverlap(statusBar)
 
-        overlap.enabled = isDynamicIslandSettingEnabled(context)
+        // Lunaris Bar fades the status icons it covers itself, so ours steps aside for it.
+        val lunarisFader = LunarisBarIconFader(statusBar as ViewGroup)
+        val lunarisBar = mutableStateOf(isLunarisBarEngine(context))
+        fun applyEngine() {
+            val island = isDynamicIslandSettingEnabled(context)
+            lunarisBar.value = isLunarisBarEngine(context)
+            overlap.enabled = island && !lunarisBar.value
+            if (!overlap.enabled) overlap.reset()
+            lunarisFader.setEnabled(island && lunarisBar.value)
+        }
+        applyEngine()
         val settingObserver =
             object : ContentObserver(Handler(Looper.getMainLooper())) {
-                override fun onChange(selfChange: Boolean) {
-                    overlap.enabled = isDynamicIslandSettingEnabled(context)
-                    if (!overlap.enabled) overlap.reset()
-                }
+                override fun onChange(selfChange: Boolean) = applyEngine()
             }
-        context.contentResolver.registerContentObserver(
-            Settings.System.getUriFor(Settings.System.STATUS_BAR_SHOW_DYNAMIC_ISLAND),
-            false,
-            settingObserver,
-            UserHandle.USER_ALL,
-        )
+        for (key in listOf(Settings.System.STATUS_BAR_SHOW_DYNAMIC_ISLAND, ISLAND_ENGINE)) {
+            context.contentResolver.registerContentObserver(
+                Settings.System.getUriFor(key),
+                false,
+                settingObserver,
+                UserHandle.USER_ALL,
+            )
+        }
         statusBar.addOnAttachStateChangeListener(
             object : View.OnAttachStateChangeListener {
                 override fun onViewAttachedToWindow(v: View) {}
@@ -120,12 +134,30 @@ constructor(
                                 awaitDispose { handles.removeListener(listener) }
                             }
                         val island = @Composable {
-                            StatusBarDynamicIslandContainer(
-                                chips = islandViewModel.shownPopupChips,
-                                onMediaControlPopupVisibilityChanged = {},
-                                onIslandBoundsChanged = reportBounds,
-                                appHandleBounds = appHandleBounds,
-                            )
+                            if (lunarisBar.value) {
+                                val lunaris =
+                                    remember(context.displayId) {
+                                        lunarisBarStore.forDisplay(context.displayId)
+                                    }
+                                LunarisBarContainer(
+                                    chips = lunaris.shownPopupChips,
+                                    mediaTransitionChip = lunaris.mediaTransitionChip,
+                                    onMediaControlPopupVisibilityChanged = {},
+                                    onIslandBoundsChanged = { bounds ->
+                                        lunarisFader.update(bounds)
+                                        onBoundsChanged(bounds)
+                                        publishIslandBounds(context, bounds)
+                                    },
+                                    onIslandMotionChanged = lunarisFader::setMotionSettings,
+                                )
+                            } else {
+                                StatusBarDynamicIslandContainer(
+                                    chips = islandViewModel.shownPopupChips,
+                                    onMediaControlPopupVisibilityChanged = {},
+                                    onIslandBoundsChanged = reportBounds,
+                                    appHandleBounds = appHandleBounds,
+                                )
+                            }
                         }
                         // Span the status bar so an island beside an app handle still gets taps.
                         val spanStatusBar = dynamicIslandAvoidsAppHandles()
@@ -151,6 +183,7 @@ constructor(
                 }
             }
         centeredArea.addView(composeView)
+        lunarisFader.attach(composeView)
 
         centeredArea.viewTreeObserver.addOnGlobalLayoutListener {
             if (
@@ -327,3 +360,9 @@ constructor(
             ) != 0
     }
 }
+
+/** Which island the status bar shows: 0 the Penguin island, 1 Lunaris Bar. */
+const val ISLAND_ENGINE = "status_bar_island_engine"
+
+private fun isLunarisBarEngine(context: android.content.Context): Boolean =
+    Settings.System.getIntForUser(context.contentResolver, ISLAND_ENGINE, 0, UserHandle.USER_CURRENT) == 1

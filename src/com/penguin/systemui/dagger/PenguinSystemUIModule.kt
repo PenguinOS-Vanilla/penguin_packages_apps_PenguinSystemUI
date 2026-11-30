@@ -34,7 +34,14 @@ import com.penguin.systemui.qs.PenguinShadeMotion
 import dagger.multibindings.ClassKey
 import dagger.multibindings.IntoMap
 
-@Module(includes = [MediaControlChipModule::class])
+@Module(
+    includes =
+        [
+            MediaControlChipModule::class,
+            com.android.systemui.statusbar.featurepods.media.MediaControlChipModule::class,
+            com.android.systemui.statusbar.featurepods.av.AvControlsChipModule::class,
+        ]
+)
 interface PenguinSystemUIModule {
     @Binds fun powerMenuLayout(impl: IosPowerMenuLayout): PowerMenuLayout
 
