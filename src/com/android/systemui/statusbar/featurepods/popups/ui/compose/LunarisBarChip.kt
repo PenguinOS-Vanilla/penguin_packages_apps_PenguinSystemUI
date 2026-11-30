@@ -16,6 +16,7 @@
 
 package com.android.systemui.statusbar.featurepods.popups.ui.compose
 
+import androidx.compose.ui.layout.layout
 import android.os.BatteryManager
 import android.widget.TextClock
 import androidx.compose.animation.core.Animatable
@@ -576,6 +577,22 @@ private fun LunarisBarChipContent(
                         else Modifier.defaultMinSize(minHeight = dimensions)
                     )
                     .widthIn(max = 240.dp * widthScale + cameraGap)
+                    .then(
+                        // Lunaris only caps the width with the scale; also widen the chip past
+                        // its content when the scale is above 100%, keeping the content centered.
+                        if (companion || resting || widthScale <= 1f) Modifier
+                        else
+                            Modifier.layout { measurable, constraints ->
+                                val placeable = measurable.measure(constraints)
+                                val width =
+                                    (placeable.width * widthScale)
+                                        .toInt()
+                                        .coerceIn(placeable.width, constraints.maxWidth.coerceAtLeast(placeable.width))
+                                layout(width, placeable.height) {
+                                    placeable.place((width - placeable.width) / 2, 0)
+                                }
+                            }
+                    )
                     .combinedClickable(
                         enabled =
                             chipInteractive &&
