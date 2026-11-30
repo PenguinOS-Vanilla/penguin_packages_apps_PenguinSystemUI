@@ -16,6 +16,7 @@
 
 package com.android.systemui.statusbar.featurepods.popups.ui.compose
 
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.layout
 import android.os.BatteryManager
 import android.widget.TextClock
@@ -564,6 +565,7 @@ private fun LunarisBarChipContent(
             centerCamera = !companion && !resting && alignment == LunarisBarAlignment.CENTER,
             spacing = 5.dp * scale,
             companion = companion,
+            widthScale = if (companion || resting) 1f else widthScale,
             modifier =
                 Modifier.graphicsLayer {
                         if (legacy != null) {
@@ -577,22 +579,6 @@ private fun LunarisBarChipContent(
                         else Modifier.defaultMinSize(minHeight = dimensions)
                     )
                     .widthIn(max = 240.dp * widthScale + cameraGap)
-                    .then(
-                        // Lunaris only caps the width with the scale; also widen the chip past
-                        // its content when the scale is above 100%, keeping the content centered.
-                        if (companion || resting || widthScale <= 1f) Modifier
-                        else
-                            Modifier.layout { measurable, constraints ->
-                                val placeable = measurable.measure(constraints)
-                                val width =
-                                    (placeable.width * widthScale)
-                                        .toInt()
-                                        .coerceIn(placeable.width, constraints.maxWidth.coerceAtLeast(placeable.width))
-                                layout(width, placeable.height) {
-                                    placeable.place((width - placeable.width) / 2, 0)
-                                }
-                            }
-                    )
                     .combinedClickable(
                         enabled =
                             chipInteractive &&
@@ -708,18 +694,53 @@ private fun LunarisBarChipContent(
                                 artworkDrawable = (media.artworkIcon as? IconModel.Loaded)?.drawable,
                             )
                         } else if (original) Spacer(Modifier.size(width = 14.8.dp, height = 13.dp))
-                    } else if (appIcon != null) {
-                        Icon(
-                            appIcon,
-                            modifier =
-                                Modifier.size(iconSize)
-                                    .clip(rightShape)
-                                    .then(
-                                        if (ownMedia) Modifier.background(rightPalette.first)
-                                        else Modifier
-                                    ),
-                            tint = androidx.compose.ui.graphics.Color.Unspecified,
-                        )
+                    } else if (appIcon != null || media.packageName != null) {
+                        // MediaData.appIcon is the notification small icon, a monochrome mask
+                        // that draws black untinted; show the launcher icon of the app instead.
+                        val iconContext = androidx.compose.ui.platform.LocalContext.current
+                        val launcherIcon =
+                            remember(media.packageName) {
+                                media.packageName
+                                    ?.let { pkg ->
+                                        runCatching {
+                                                iconContext.packageManager.getApplicationIcon(pkg)
+                                            }
+                                            .getOrNull()
+                                    }
+                                    ?.let { drawable ->
+                                        val size = drawable.intrinsicWidth.coerceIn(48, 192)
+                                        android.graphics.Bitmap.createBitmap(
+                                                size,
+                                                size,
+                                                android.graphics.Bitmap.Config.ARGB_8888,
+                                            )
+                                            .also { bitmap ->
+                                                drawable.setBounds(0, 0, size, size)
+                                                drawable.draw(android.graphics.Canvas(bitmap))
+                                            }
+                                            .asImageBitmap()
+                                    }
+                            }
+                        val iconModifier =
+                            Modifier.size(iconSize)
+                                .clip(rightShape)
+                                .then(
+                                    if (ownMedia) Modifier.background(rightPalette.first)
+                                    else Modifier
+                                )
+                        if (launcherIcon != null) {
+                            androidx.compose.foundation.Image(
+                                bitmap = launcherIcon,
+                                contentDescription = null,
+                                modifier = iconModifier,
+                            )
+                        } else if (appIcon != null) {
+                            Icon(
+                                appIcon,
+                                modifier = iconModifier,
+                                tint = if (ownMedia) rightPalette.second else colors.miniContent,
+                            )
+                        }
                     }
                 } else if (!companion && utility?.type == "battery") {
                     batteryPart("battery_right", 1)

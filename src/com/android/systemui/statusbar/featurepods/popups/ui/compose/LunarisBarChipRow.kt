@@ -24,8 +24,30 @@ internal fun LunarisBarChipRow(
     spacing: Dp,
     companion: Boolean,
     modifier: Modifier = Modifier,
+    widthScale: Float = 1f,
     content: @Composable () -> Unit,
 ) {
+    if (!centerCamera && !companion && widthScale > 1f) {
+        // A wider chip keeps its first item at the start and its last at the end, spreading the
+        // extra width between them.
+        Layout(content = content, modifier = modifier) { measurables, constraints ->
+            val gap = spacing.roundToPx()
+            val placeables = measurables.map { it.measure(constraints.copy(minWidth = 0, minHeight = 0)) }
+            val natural = placeables.sumOf { it.width } + gap * (placeables.size - 1).coerceAtLeast(0)
+            val width = constraints.constrainWidth(maxOf((natural * widthScale).toInt(), natural))
+            val height = constraints.constrainHeight(placeables.maxOfOrNull { it.height } ?: 0)
+            val extra =
+                if (placeables.size > 1) (width - natural) / (placeables.size - 1) else 0
+            layout(width, height) {
+                var x = if (placeables.size > 1) 0 else (width - natural) / 2
+                placeables.forEach {
+                    it.placeRelative(x, (height - it.height) / 2)
+                    x += it.width + gap + extra
+                }
+            }
+        }
+        return
+    }
     if (!centerCamera) {
         Row(
             modifier = modifier,
@@ -61,7 +83,9 @@ internal fun LunarisBarChipRow(
         val end = measureSide(measurables.drop(gapIndex + 1), fromEnd = true)
         fun List<Placeable>.rowWidth() = sumOf { it.width } + space * (size - 1).coerceAtLeast(0)
         val sideWidth = maxOf(start.rowWidth(), end.rowWidth())
-        val width = constraints.constrainWidth(2 * (sideWidth + space) + gap.width)
+        val natural = 2 * (sideWidth + space) + gap.width
+        // A wider chip pins each side to its edge, keeping the camera gap centered.
+        val width = constraints.constrainWidth(maxOf((natural * widthScale).toInt(), natural))
         val height = constraints.constrainHeight((start + gap + end).maxOf { it.height })
         layout(width, height) {
             fun placeSide(children: List<Placeable>, left: Int) {

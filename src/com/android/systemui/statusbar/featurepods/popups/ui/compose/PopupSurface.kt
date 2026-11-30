@@ -89,6 +89,9 @@ internal class PopupBlurHost(context: Context) : View(context) {
         fallbackPaint.color = fallbackColor
         blur.setSurfaceAlpha(blurAlpha)
         blur.setEnabled(enabled)
+        // A blur region is only replaced when the next one is drawn, so a card faded out by the
+        // close morph would leave its last blur behind the chip; drop it as soon as it is hidden.
+        if (blurAlpha == 0) blur.clear()
         invalidate()
     }
 
@@ -119,7 +122,10 @@ internal class PopupBlurHost(context: Context) : View(context) {
         blur.verifyDrawable(who) || super.verifyDrawable(who)
 
     override fun draw(canvas: Canvas) {
-        if (width <= 0 || height <= 0 || blurAlpha == 0) return
+        if (width <= 0 || height <= 0 || blurAlpha == 0) {
+            blur.clear()
+            return
+        }
         val currentShape = shape ?: return
         val path =
             clipPath
