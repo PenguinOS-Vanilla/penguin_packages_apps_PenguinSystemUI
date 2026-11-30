@@ -514,7 +514,12 @@ internal fun IslandPopupMorph(
                 propagateMinConstraints = true,
             ) {
                 if (geometry != null) {
-                    CompositionLocalProvider(LocalIslandPopupRevealMillis provides 260f) {
+                    CompositionLocalProvider(
+                        LocalIslandPopupRevealMillis provides 260f,
+                        // The window blur ignores the dark reveal layer and the layer alpha, so it
+                        // fades with them instead of trailing the shrinking card.
+                        LocalLunarisBarBlurAlpha provides surfaceReveal * surfaceFade.value,
+                    ) {
                         LunarisBarSurface(
                             shape = popupShape,
                             blurAlpha = if (swipe != null) surfaceFade.value else 1f,
@@ -550,6 +555,7 @@ internal fun IslandPopupMorph(
                     LocalIslandPopupRevealMillis provides
                         if (isVisible) revealMillis.value else Float.POSITIVE_INFINITY,
                     LocalIslandPopupContentOnly provides false,
+                    LocalLunarisBarBlurAlpha provides if (geometry != null) bodyAlpha else 0f,
                 ) {
                     secondaryContent()
                 }

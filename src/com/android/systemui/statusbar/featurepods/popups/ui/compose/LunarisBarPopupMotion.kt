@@ -449,6 +449,11 @@ internal fun LunarisBarPopupMotion(
         if (notification || original) {
             alpha.value * ((minOf(widthFraction, heightFraction) - 0.48f) / 0.4f).coerceIn(0f, 1f)
         } else alpha.value
+    // The window blur trails a resizing card by a frame and ignores layer alpha, so it fades out
+    // as the card shrinks (and in as it grows), on the same curve as the card content.
+    val glassAlpha =
+        if (!ready) 0f
+        else alpha.value * ((minOf(widthFraction, heightFraction) - 0.48f) / 0.4f).coerceIn(0f, 1f)
     val surfaceAlpha =
         when {
             !ready -> 0f
@@ -547,6 +552,7 @@ internal fun LunarisBarPopupMotion(
                 }
                 .notificationPopupSwipe(swipe, isVisible, frame),
         content = {
+            CompositionLocalProvider(LocalLunarisBarBlurAlpha provides glassAlpha) {
             LunarisBarSurface(
                 shape = shape,
                 blurAlpha = if (notification) surfaceAlpha else 1f,
@@ -570,6 +576,7 @@ internal fun LunarisBarPopupMotion(
                 ) {
                     secondaryContent()
                 }
+            }
             }
         },
     ) { measurables, constraints ->
