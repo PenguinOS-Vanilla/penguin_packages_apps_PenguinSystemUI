@@ -22,6 +22,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon as MaterialIcon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -33,11 +34,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.systemui.common.ui.compose.Icon
 import com.android.systemui.qs.shared.style.LiquidGlassBlue
-import com.android.systemui.qs.shared.style.liquidGlassEnabled
+import com.android.systemui.statusbar.quickactions.popups.shared.DynamicIslandFeatureSettings.COS_GLASS
 import com.android.systemui.statusbar.quickactions.popups.shared.model.PopupActionModel
 
-/** True when island cards use the liquid glass (ColorOS 17 style) layout. */
-@Composable fun islandGlassCards(): Boolean = liquidGlassEnabled()
+/**
+ * True when island cards use the ColorOS 17 glass layout. Its own Dynamic Island setting, so the
+ * island keeps its COS look whether or not liquid glass or the shade blur switch is on.
+ */
+@Composable
+fun islandGlassCards(): Boolean {
+    val on by rememberIslandInt(COS_GLASS, 1)
+    return on != 0
+}
 
 private val GlassCardShape = RoundedCornerShape(28.dp)
 private val GlassButtonFill = Color.White.copy(alpha = 0.16f)

@@ -57,6 +57,12 @@ object DynamicIslandFeatureSettings {
     const val POPUP_COLOR_MODE = "status_bar_dynamic_island_popup_color_mode"
     const val LOCKSCREEN = "status_bar_dynamic_island_lockscreen"
 
+    /**
+     * ColorOS 17 glass cards for the island (frosted dark glass, live card layout), on by default
+     * and independent of liquid glass and the shade blur switch.
+     */
+    const val COS_GLASS = "status_bar_dynamic_island_cos_glass"
+
     /** Open cards from the top of the capsule, over the camera cutout, instead of below it. */
     const val COVER_CUTOUT = "status_bar_dynamic_island_cover_cutout"
     /** Extra vertical offset of opened cards, in dp. */
