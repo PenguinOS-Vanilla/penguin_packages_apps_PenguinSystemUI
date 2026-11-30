@@ -349,11 +349,22 @@ internal fun ColorOsPopupMotion(
                 shape = revealShape
                 clip = revealFraction < 1f
             }
-            secondary.placeWithLayer(
-                secondaryLeft.roundToInt(),
-                (targetTop + card.height + gap).roundToInt(),
-            ) {
-                this.alpha = if (ready) bodyAlpha else 0f
+            val secondaryTop = targetTop + card.height + gap
+            secondary.placeWithLayer(secondaryLeft.roundToInt(), secondaryTop.roundToInt()) {
+                // The lyrics card grows out of and folds back into the chip with the card above
+                // it, scaling about the card's center, instead of staying behind while it fades.
+                if (secondary.width > 0 && secondary.height > 0) {
+                    transformOrigin =
+                        TransformOrigin(
+                            (targetLeft + card.width / 2f - secondaryLeft) / secondary.width,
+                            (targetTop + card.height / 2f - secondaryTop) / secondary.height,
+                        )
+                }
+                scaleX = cardScale
+                scaleY = cardScale
+                translationX = frame.center.x - destination.center.x
+                translationY = frame.center.y - destination.center.y
+                this.alpha = if (ready) minOf(bodyAlpha, surfaceAlpha) else 0f
             }
         }
     }
