@@ -16,6 +16,7 @@
 
 package com.android.systemui.statusbar.quickactions.dynamicisland.media.ui.compose
 
+import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import com.android.systemui.penguin.CosFeature
 import com.android.systemui.penguin.rememberCosFeature
 import com.android.systemui.qs.composefragment.cosSeekGlow
@@ -89,11 +90,12 @@ private val SeekHeight = 14.dp
 @Composable
 fun MediaControlPopup(
     model: MediaControlChipModel,
-    useWaveform: Boolean = false,
+    seekBarStyle: MediaSeekBarStyle = MediaSeekBarStyle.DEFAULT,
     modifier: Modifier = Modifier,
 ) {
+    val useWaveform = seekBarStyle == MediaSeekBarStyle.WAVEFORM
     if (rememberCosFeature(CosFeature.Island)) {
-        CosMediaCard(model, modifier)
+        CosMediaCard(model, modifier, seekBarStyle)
         return
     }
     val artworkDrawable =

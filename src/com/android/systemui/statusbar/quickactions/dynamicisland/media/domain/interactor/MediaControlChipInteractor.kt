@@ -16,6 +16,7 @@
 
 package com.android.systemui.statusbar.quickactions.dynamicisland.media.domain.interactor
 
+import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import android.app.PendingIntent
 import android.content.Context
 import android.database.ContentObserver
@@ -170,9 +171,10 @@ constructor(
                 }
             }
 
-    val mediaUseWaveform: StateFlow<Boolean> =
-        observeDynamicIslandFeatureEnabled(context, Settings.System.MEDIA_WAVEFORM_SEEKBAR, false)
-            .stateIn(backgroundScope, SharingStarted.WhileSubscribed(), false)
+    /** Lunaris' media seekbar style (Settings.System.MEDIA_WAVEFORM_SEEKBAR, now an int). */
+    val mediaSeekBarStyle: StateFlow<MediaSeekBarStyle> =
+        MediaSeekBarStyle.observe(context)
+            .stateIn(backgroundScope, SharingStarted.WhileSubscribed(), MediaSeekBarStyle.DEFAULT)
 
     val useRedesignedMedia: StateFlow<Boolean> =
         observeDynamicIslandFeatureEnabled(context, REDESIGNED_MEDIA)

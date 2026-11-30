@@ -16,6 +16,13 @@
 
 package com.android.systemui.statusbar.quickactions.dynamicisland.media.ui.compose
 
+import androidx.compose.ui.graphics.toArgb
+import com.android.systemui.statusbar.quickactions.popups.ui.compose.rememberAlbumArtAccent
+import com.android.systemui.media.controls.ui.view.GradientWaveSeekBar
+import com.android.systemui.media.controls.ui.view.GlowingSeekBar
+import com.android.systemui.media.controls.ui.view.CosSeekBar
+import com.android.systemui.media.controls.ui.view.CometTrailSeekBar
+import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import android.content.Context
 import android.content.res.ColorStateList
 import android.graphics.Color
@@ -47,7 +54,7 @@ import com.android.systemui.statusbar.quickactions.popups.ui.compose.PopupSurfac
 @Composable
 fun RedesignedMediaPopup(
     model: MediaControlChipModel,
-    useWaveform: Boolean,
+    seekBarStyle: MediaSeekBarStyle,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -63,6 +70,8 @@ fun RedesignedMediaPopup(
                 ?: appIcon
                 ?: context.getDrawable(com.android.internal.R.drawable.ic_audio_media)
         }
+    val accent =
+        rememberAlbumArtAccent(artwork, fallback = androidx.compose.ui.graphics.Color.White).toArgb()
     val state =
         remember(model, artwork, appIcon) {
             val controls = model.transportActions
@@ -110,11 +119,35 @@ fun RedesignedMediaPopup(
             view.seekDescription = { position, duration ->
                 context.getString(R.string.controls_media_seekbar_description, position, duration)
             }
-            view.setSeekBar(useWaveform, { createSeekBar(context, useWaveform) }) {
+            view.setSeekBar(seekBarStyle, { createSeekBar(context, seekBarStyle) }) {
                 bar,
                 playing,
                 scrubbing ->
                 when (bar) {
+                    is GradientWaveSeekBar -> {
+                        bar.setTrackColor(accent)
+                        bar.setArtwork(artwork)
+                        bar.isScrubbing = scrubbing
+                        bar.setPlaybackState(playing)
+                    }
+                    is GlowingSeekBar -> {
+                        bar.setBarColor(accent)
+                        bar.setArtwork(artwork)
+                        bar.isScrubbing = scrubbing
+                        bar.setPlaybackState(playing)
+                    }
+                    is CometTrailSeekBar -> {
+                        bar.setBarColor(accent)
+                        bar.setArtwork(artwork)
+                        bar.isScrubbing = scrubbing
+                        bar.setPlaybackState(playing)
+                    }
+                    is CosSeekBar -> {
+                        bar.setBarColor(accent)
+                        bar.setArtwork(artwork)
+                        bar.isScrubbing = scrubbing
+                        bar.setPlaybackState(playing)
+                    }
                     is WaveformSeekBar -> {
                         if (playing && !bar.isPlaying) bar.startWaveAnimation()
                         else if (!playing && bar.isPlaying) bar.stopWaveAnimation()
@@ -158,15 +191,19 @@ private fun MediaAction?.toViewAction(fallbackLabel: String? = null): Redesigned
         run = this?.action,
     )
 
-private fun createSeekBar(context: Context, useWaveform: Boolean): SeekBar =
-    when (useWaveform) {
-        true ->
+private fun createSeekBar(context: Context, style: MediaSeekBarStyle): SeekBar =
+    when (style) {
+        MediaSeekBarStyle.GRADIENT_WAVE -> GradientWaveSeekBar(context)
+        MediaSeekBarStyle.GLOWING -> GlowingSeekBar(context)
+        MediaSeekBarStyle.COMET_TRAIL -> CometTrailSeekBar(context)
+        MediaSeekBarStyle.COS -> CosSeekBar(context)
+        MediaSeekBarStyle.WAVEFORM ->
             WaveformSeekBar(context).apply {
                 followsMediaColors = false
                 setWaveformColor(Color.WHITE)
                 setThumbColor(Color.WHITE)
             }
-        false ->
+        MediaSeekBarStyle.DEFAULT ->
             SeekBar(context, null, 0, R.style.MediaPlayer_ProgressBar).apply {
                 thumbTintList = ColorStateList.valueOf(Color.WHITE)
                 progressTintList = ColorStateList.valueOf(Color.WHITE)

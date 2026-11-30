@@ -16,6 +16,7 @@
 
 package com.android.systemui.statusbar.quickactions.dynamicisland.media.ui.viewmodel
 
+import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import androidx.compose.runtime.getValue
 import com.android.systemui.common.shared.model.ContentDescription
 import com.android.systemui.common.shared.model.Icon
@@ -58,10 +59,10 @@ constructor(
             source =
                 combine(
                     mediaControlChipInteractor.mediaControlChipModel,
-                    mediaControlChipInteractor.mediaUseWaveform,
+                    mediaControlChipInteractor.mediaSeekBarStyle,
                     mediaControlChipInteractor.useRedesignedMedia,
-                ) { model, useWaveform, useRedesignedMedia ->
-                    toPopupChipModel(model, useWaveform, useRedesignedMedia)
+                ) { model, seekBarStyle, useRedesignedMedia ->
+                    toPopupChipModel(model, seekBarStyle, useRedesignedMedia)
                 },
         )
 
@@ -71,7 +72,7 @@ constructor(
 
     private fun toPopupChipModel(
         model: MediaControlChipModel?,
-        useWaveform: Boolean,
+        seekBarStyle: MediaSeekBarStyle,
         useRedesignedMedia: Boolean,
     ): PopupChipModel {
         if (model == null || model.songName.isNullOrEmpty()) {
@@ -92,7 +93,7 @@ constructor(
             chipText = normalizeSongTitle(model.songName.toString(), model.artistName?.toString()),
             colors = ColorsModel.DynamicIsland,
             hoverBehavior = createHoverBehavior(model),
-            popupContent = PopupContentModel.Media(model, useWaveform, useRedesignedMedia),
+            popupContent = PopupContentModel.Media(model, seekBarStyle, useRedesignedMedia),
             ownerPackage = model.packageName,
         )
     }

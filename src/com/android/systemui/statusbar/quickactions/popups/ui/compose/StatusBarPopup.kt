@@ -575,7 +575,7 @@ internal fun IslandPopupContent(viewModel: PopupChipModel.Shown, fillWidth: Bool
     when (val popupContent = viewModel.popupContent) {
         is PopupContentModel.Media -> {
             val model = popupContent.model
-            val useWaveform = popupContent.useWaveform
+            val seekBarStyle = popupContent.seekBarStyle
             val redesigned = popupContent.useRedesignedMedia
             val hasLyrics = !model.lyrics.isNullOrBlank() || !model.syncedLyrics.isNullOrBlank()
             if (hasLyrics) {
@@ -584,16 +584,16 @@ internal fun IslandPopupContent(viewModel: PopupChipModel.Shown, fillWidth: Bool
                     verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
                 ) {
                     if (redesigned) {
-                        RedesignedMediaPopup(model = model, useWaveform = useWaveform, modifier = cardModifier)
+                        RedesignedMediaPopup(model = model, seekBarStyle = seekBarStyle, modifier = cardModifier)
                     } else {
-                        MediaControlPopup(model = model, useWaveform = useWaveform, modifier = cardModifier)
+                        MediaControlPopup(model = model, seekBarStyle = seekBarStyle, modifier = cardModifier)
                     }
                     LyricsCard(model = model, modifier = cardModifier, useRedesignedMedia = redesigned)
                 }
             } else if (redesigned) {
-                RedesignedMediaPopup(model = model, useWaveform = useWaveform)
+                RedesignedMediaPopup(model = model, seekBarStyle = seekBarStyle)
             } else {
-                MediaControlPopup(model = model, useWaveform = useWaveform)
+                MediaControlPopup(model = model, seekBarStyle = seekBarStyle)
             }
         }
         is PopupContentModel.ScreenRecord -> ScreenRecordPopup(model = popupContent.model)

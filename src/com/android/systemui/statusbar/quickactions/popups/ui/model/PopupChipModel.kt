@@ -16,6 +16,7 @@
 
 package com.android.systemui.statusbar.quickactions.popups.ui.model
 
+import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import com.android.systemui.haptics.slider.compose.ui.SliderHapticsViewModel
 import com.android.systemui.statusbar.quickactions.alarm.shared.model.AlarmPopupModel
 import com.android.systemui.statusbar.quickactions.flashlight.shared.model.FlashlightPopupModel
@@ -127,7 +128,7 @@ sealed interface PopupContentModel {
 
     data class Media(
         val model: MediaControlChipModel,
-        val useWaveform: Boolean = false,
+        val seekBarStyle: MediaSeekBarStyle = MediaSeekBarStyle.DEFAULT,
         val useRedesignedMedia: Boolean = true,
     ) : PopupContentModel
 
