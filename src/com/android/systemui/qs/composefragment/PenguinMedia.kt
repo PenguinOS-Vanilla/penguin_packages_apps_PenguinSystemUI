@@ -16,6 +16,9 @@
 
 package com.android.systemui.qs.composefragment
 
+import com.android.systemui.media.controls.shared.MediaSeekBarStyle
+import com.android.systemui.media.controls.ui.compose.StyledNavigationSeekBar
+import com.android.systemui.media.controls.ui.compose.rememberMediaSeekBarStyle
 import com.android.systemui.penguin.LocalLunarisSwitchArc
 import com.android.systemui.penguin.lunarisSwitchRow
 import android.content.BroadcastReceiver
@@ -735,8 +738,20 @@ private fun ScrubBar(
             style = MaterialTheme.typography.labelSmall,
         )
     }
+    val seekBarStyle by rememberMediaSeekBarStyle()
+    val styled = interactive && seekBarStyle != MediaSeekBarStyle.DEFAULT
     val bar: @Composable (Modifier) -> Unit = { barModifier ->
-        Box(
+        if (styled) {
+            StyledNavigationSeekBar(
+                navigation = showing,
+                style = seekBarStyle,
+                artwork = null,
+                isPlaying = showing.isSquiggly,
+                color = MaterialTheme.colorScheme.onSurface,
+                backgroundColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f),
+                modifier = barModifier.height(if (compact) 16.dp else ScrubTouchHeight),
+            )
+        } else Box(
             modifier =
                 barModifier
                     .height(if (compact) 16.dp else ScrubTouchHeight)

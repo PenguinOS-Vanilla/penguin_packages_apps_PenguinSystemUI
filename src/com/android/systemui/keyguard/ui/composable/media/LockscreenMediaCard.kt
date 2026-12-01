@@ -54,12 +54,14 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp as lerpColor
@@ -83,6 +85,9 @@ import com.android.compose.ui.graphics.painter.rememberDrawablePainter
 import com.android.systemui.common.shared.model.Icon as CommonIcon
 import com.android.systemui.common.ui.compose.Icon
 import com.android.systemui.lifecycle.rememberViewModel
+import com.android.systemui.media.controls.shared.MediaSeekBarStyle
+import com.android.systemui.media.controls.ui.compose.StyledNavigationSeekBar
+import com.android.systemui.media.controls.ui.compose.rememberMediaSeekBarStyle
 import com.android.systemui.media.remedia.shared.model.MediaSessionState
 import com.android.systemui.media.remedia.ui.compose.MediaUiBehavior
 import com.android.systemui.media.remedia.ui.viewmodel.MediaCardViewModel
@@ -164,11 +169,14 @@ fun LockscreenMediaCard(
 @Composable
 private fun MediaCard(card: MediaCardViewModel, isSelected: Boolean) {
     val seekColor = rememberCosMediaColor((card.background as? CommonIcon.Loaded)?.drawable)
-    CompositionLocalProvider(LocalCosSeekColor provides seekColor) { MediaCardBody(card, isSelected) }
+    val style by rememberLockscreenMediaStyle()
+    CompositionLocalProvider(LocalCosSeekColor provides seekColor) {
+        MediaCardBody(card, isSelected, style)
+    }
 }
 
 @Composable
-private fun MediaCardBody(card: MediaCardViewModel, isSelected: Boolean) {
+private fun MediaCardBody(card: MediaCardViewModel, isSelected: Boolean, style: LockscreenMediaStyle) {
     val density = LocalDensity.current
     val fraction = { LockscreenMediaExpansion.fraction }
     val f = fraction()
@@ -236,6 +244,9 @@ private fun MediaCardBody(card: MediaCardViewModel, isSelected: Boolean) {
                     .cosStatusGlow(card.title to card.subtitle, CardCorner)
             )
         }
+        if (style != LockscreenMediaStyle.DEFAULT && !immersive) {
+            StyleBackdrop(card, style, Modifier.matchParentSize())
+        }
         Column(
             modifier =
                 Modifier.fillMaxWidth()
@@ -243,7 +254,13 @@ private fun MediaCardBody(card: MediaCardViewModel, isSelected: Boolean) {
                         if (!isSelected) return@onGloballyPositioned
                         val pad = with(density) { CardPadding.toPx() }
                         val size = with(density) { ThumbnailSize.toPx() }
-                        val origin = coordinates.positionInWindow() + Offset(pad, pad)
+                        val x =
+                            if (style == LockscreenMediaStyle.ONE_UI) {
+                                coordinates.size.width - pad - size
+                            } else {
+                                pad
+                            }
+                        val origin = coordinates.positionInWindow() + Offset(x, pad)
                         LockscreenMediaExpansion.thumbnailBounds = Rect(origin, Size(size, size))
                     }
                     .combinedClickable(
@@ -253,9 +270,9 @@ private fun MediaCardBody(card: MediaCardViewModel, isSelected: Boolean) {
                     .semantics { contentDescription = card.contentDescription }
                     .padding(CardPadding),
         ) {
-            Header(card, f)
+            Header(card, f, style)
             Spacer(Modifier.height(lerp(16f, 12f, f).dp))
-            SeekBar(card.navigation)
+            SeekBar(card)
             Spacer(Modifier.height(10.dp))
             Controls(card)
         }
@@ -264,9 +281,13 @@ private fun MediaCardBody(card: MediaCardViewModel, isSelected: Boolean) {
 }
 
 @Composable
-private fun Header(card: MediaCardViewModel, f: Float) {
+private fun Header(card: MediaCardViewModel, f: Float, style: LockscreenMediaStyle) {
+    // The album art style shows the artwork behind the whole card instead of a thumbnail.
+    val showThumbnail = style != LockscreenMediaStyle.ALBUM_ART
+    val artAtEnd = style == LockscreenMediaStyle.ONE_UI
     Row(verticalAlignment = Alignment.CenterVertically) {
-        val thumbnail = lerp(ThumbnailSize.value, 0f, f).dp
+        val thumbnail = if (showThumbnail) lerp(ThumbnailSize.value, 0f, f).dp else 0.dp
+        val art: @Composable () -> Unit = {
         Box(
             modifier =
                 Modifier.size(thumbnail)
@@ -277,7 +298,12 @@ private fun Header(card: MediaCardViewModel, f: Float) {
         ) {
             Artwork(card.background, Modifier.fillMaxWidth().fillMaxHeight())
         }
-        Spacer(Modifier.width(lerp(14f, 0f, f).dp))
+        }
+        val gap = if (showThumbnail) lerp(14f, 0f, f).dp else 0.dp
+        if (!artAtEnd) {
+            art()
+            Spacer(Modifier.width(gap))
+        }
         Column(
             modifier =
                 Modifier.weight(1f)
@@ -308,22 +334,77 @@ private fun Header(card: MediaCardViewModel, f: Float) {
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        Icon(
-            icon = card.icon,
-            tint = Secondary,
-            modifier = Modifier.padding(start = 8.dp).size(20.dp),
-        )
+        if (artAtEnd) {
+            Spacer(Modifier.width(gap))
+            art()
+        } else {
+            Icon(
+                icon = card.icon,
+                tint = Secondary,
+                modifier = Modifier.padding(start = 8.dp).size(20.dp),
+            )
+        }
+    }
+}
+
+/** Background of the non-default player styles, faded out while the card expands. */
+@Composable
+private fun StyleBackdrop(card: MediaCardViewModel, style: LockscreenMediaStyle, modifier: Modifier) {
+    val accent = LocalCosSeekColor.current
+    Box(modifier.graphicsLayer { alpha = 1f - LockscreenMediaExpansion.fraction }) {
+        when (style) {
+            LockscreenMediaStyle.ALBUM_ART -> {
+                Artwork(card.background, Modifier.matchParentSize())
+                Box(
+                    Modifier.matchParentSize()
+                        .background(
+                            Brush.verticalGradient(
+                                listOf(Color.Black.copy(alpha = 0.25f), Color.Black.copy(alpha = 0.7f))
+                            )
+                        )
+                )
+            }
+            LockscreenMediaStyle.COS -> {
+                Artwork(
+                    card.background,
+                    Modifier.matchParentSize()
+                        .graphicsLayer {
+                            scaleX = 1.3f
+                            scaleY = 1.3f
+                        }
+                        .blur(40.dp),
+                )
+                Box(Modifier.matchParentSize().background(Color.Black.copy(alpha = 0.35f)))
+            }
+            LockscreenMediaStyle.ONE_UI -> {
+                val tint = if (accent == 0) Color(0xFF2C2C2E) else Color(accent)
+                Box(
+                    Modifier.matchParentSize()
+                        .background(lerpColor(tint, Color.Black, 0.55f).copy(alpha = 0.92f))
+                )
+            }
+            LockscreenMediaStyle.DEFAULT -> Unit
+        }
     }
 }
 
 @Composable
-private fun SeekBar(navigation: MediaNavigationViewModel) {
-    val showing = navigation as? MediaNavigationViewModel.Showing ?: return
+private fun SeekBar(card: MediaCardViewModel) {
+    val showing = card.navigation as? MediaNavigationViewModel.Showing ?: return
     val current by rememberUpdatedState(showing)
     val progress = showing.progress.coerceIn(0f, 1f)
+    val seekBarStyle by rememberMediaSeekBarStyle()
     Row(verticalAlignment = Alignment.CenterVertically) {
         TimeText(showing.progressText)
-        Box(
+        if (seekBarStyle != MediaSeekBarStyle.DEFAULT) {
+            StyledNavigationSeekBar(
+                navigation = showing,
+                style = seekBarStyle,
+                artwork = (card.background as? CommonIcon.Loaded)?.drawable,
+                isPlaying = card.playPauseAction?.state == MediaSessionState.Playing,
+                modifier = Modifier.weight(1f).padding(horizontal = 10.dp).height(24.dp),
+            )
+        } else Box(
             modifier =
                 Modifier.weight(1f)
                     .padding(horizontal = 10.dp)
