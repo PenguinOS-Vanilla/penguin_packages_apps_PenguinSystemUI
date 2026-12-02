@@ -188,7 +188,8 @@ private fun MediaCardBody(card: MediaCardViewModel, isSelected: Boolean, style: 
             // The window blur is not part of the card's layer: it fades with the fold itself.
             val folding = (1f - state.nowBarFraction * 2f).coerceAtLeast(0f)
             if (state.fraction > 0f || !state.mediaVisible) 0f
-            else min(state.lockscreenAlpha, state.cardAlpha) * folding
+            else min(state.lockscreenAlpha, state.cardAlpha) * folding *
+                (1f - LockscreenStack.bouncerCover)
         }
     }
     Expandable(
@@ -347,14 +348,26 @@ private fun Header(card: MediaCardViewModel, f: Float, style: LockscreenMediaSty
     }
 }
 
-/** Background of the non-default player styles, faded out while the card expands. */
+/**
+ * Background of the non-default player styles, on the card and on the expanded player. Expanded,
+ * the album art style blurs its artwork, as the sharp cover already shows above the card.
+ */
 @Composable
 private fun StyleBackdrop(card: MediaCardViewModel, style: LockscreenMediaStyle, modifier: Modifier) {
     val accent = LocalCosSeekColor.current
-    Box(modifier.graphicsLayer { alpha = 1f - LockscreenMediaExpansion.fraction }) {
+    val f = LockscreenMediaExpansion.fraction
+    Box(modifier) {
         when (style) {
             LockscreenMediaStyle.ALBUM_ART -> {
-                Artwork(card.background, Modifier.matchParentSize())
+                Artwork(
+                    card.background,
+                    Modifier.matchParentSize()
+                        .graphicsLayer {
+                            scaleX = 1f + 0.3f * f
+                            scaleY = 1f + 0.3f * f
+                        }
+                        .blur((40f * f).dp),
+                )
                 Box(
                     Modifier.matchParentSize()
                         .background(
