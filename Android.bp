@@ -51,6 +51,9 @@ android_app {
     static_libs: ["PenguinSystemUI-core"],
     resource_dirs: [],
     asset_dirs: ["assets"],
+
+    jni_libs: ["liblunaris_water_ripple"],
+    use_embedded_native_libs: true,
     enable_ksp: true,
 
     use_resource_processor: true,
