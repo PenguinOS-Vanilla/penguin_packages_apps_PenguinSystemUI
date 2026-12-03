@@ -68,7 +68,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.compose.ui.graphics.painter.rememberDrawablePainter
 import com.android.systemui.media.remedia.ui.viewmodel.MediaCardViewModel
-import com.android.systemui.penguin.LockscreenStack
 import kotlin.math.abs
 import kotlinx.coroutines.delay
 
@@ -162,7 +161,7 @@ fun LockscreenNowBar(loaded: List<NowBarNotification>?, modifier: Modifier = Mod
         if (!showsArt) {
             WallpaperBlur(
                 alpha = {
-                    state.nowBarReveal * state.lockscreenAlpha * (1f - LockscreenStack.bouncerCover)
+                    state.nowBarReveal * state.lockscreenAlpha * state.overlayBlurAlpha
                 },
                 corner = PillHeight / 2,
                 modifier = Modifier.matchParentSize(),

@@ -139,6 +139,11 @@ constructor(iconsInteractor: NotificationIconsInteractor) : LockscreenPlayer {
         LaunchedEffect(Unit) {
             snapshotFlow { latestCardAlpha() }.collect { LockscreenMediaExpansion.cardAlpha = it }
         }
+        val latestCovered by rememberUpdatedState(covered)
+        LaunchedEffect(Unit) {
+            snapshotFlow { latestCovered().coerceIn(0f, 1f) }
+                .collect { LockscreenMediaExpansion.overlayCover = it }
+        }
     }
 
     @Composable

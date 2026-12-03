@@ -188,8 +188,9 @@ private fun MediaCardBody(card: MediaCardViewModel, isSelected: Boolean, style: 
             // The window blur is not part of the card's layer: it fades with the fold itself.
             val folding = (1f - state.nowBarFraction * 2f).coerceAtLeast(0f)
             if (state.fraction > 0f || !state.mediaVisible) 0f
-            else min(state.lockscreenAlpha, state.cardAlpha) * folding *
-                (1f - LockscreenStack.bouncerCover)
+            else min(state.lockscreenAlpha, state.cardAlpha) * folding * state.overlayBlurAlpha *
+                // The clock region, and the card in it, fades as the expanded list covers it.
+                (1f - LockscreenStack.clockCover)
         }
     }
     Expandable(

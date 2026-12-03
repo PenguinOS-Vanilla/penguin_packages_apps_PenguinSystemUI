@@ -101,6 +101,9 @@ object LockscreenMediaExpansion {
 
     var lockscreenAlpha by mutableStateOf(1f)
 
+    /** How far the shade or another overlay covers the lock screen, 0 to 1. */
+    var overlayCover by mutableStateOf(0f)
+
     var cardAlpha by mutableStateOf(1f)
 
     var artSlotBounds by mutableStateOf(Rect.Zero)
@@ -120,6 +123,10 @@ object LockscreenMediaExpansion {
 
     val fraction: Float
         get() = progress.value.coerceIn(0f, 1f)
+
+    /** Window blurs fade with these themselves under an overlay or the bouncer. */
+    val overlayBlurAlpha: Float
+        get() = (1f - overlayCover) * (1f - LockscreenStack.bouncerCover)
 
     val nowBarFraction: Float
         get() = nowBarProgress.value.coerceIn(0f, 1f)
