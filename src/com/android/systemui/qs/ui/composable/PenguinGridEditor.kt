@@ -67,6 +67,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.VerticalPager
@@ -112,6 +113,7 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.dimensionResource
@@ -155,6 +157,13 @@ private val OneUiCardCorner = 36.dp
 
 private val AddButtonSpace = 60.dp
 
+/** The editor's header row and the space under it, above the grid. */
+private val WideEditorChrome = 64.dp
+
+private val WideEditorReserved = 96.dp
+
+private val MinWideEditCell = 40.dp
+
 private class Drag(val item: Item, val fromPage: Int, val grab: Offset) {
     var pointer by mutableStateOf(Offset.Zero)
 }
@@ -184,7 +193,12 @@ private fun ContentScope.PenguinGridEditorHost(
         onDispose { if (!OneUiToggleEditing.active) editViewModel.stopEditing() }
     }
     gridLayout.TileSizing { _, resize ->
-        PenguinGridTheme { PenguinGridEditorContent(viewModel, resize, modifier) }
+        PenguinGridTheme {
+            BoxWithConstraints(modifier) {
+                val height = if (constraints.hasBoundedHeight) maxHeight else null
+                PenguinGridEditorContent(viewModel, resize, Modifier.fillMaxWidth(), height)
+            }
+        }
     }
 }
 
@@ -193,6 +207,7 @@ private fun ContentScope.PenguinGridEditorContent(
     viewModel: QuickSettingsContainerViewModel,
     resizeTile: (TileSpec, Boolean) -> Unit,
     modifier: Modifier,
+    maxHeight: Dp?,
 ) {
     val editViewModel = viewModel.editModeViewModel
     val resolver = LocalContext.current.contentResolver
@@ -218,7 +233,21 @@ private fun ContentScope.PenguinGridEditorContent(
         while (remaining.hasNext()) out.add(remaining.next())
         return out
     }
-    CompositionLocalProvider(LocalPenguinGridLoose provides model.loose) {
+    // Landscape: size the cells so the whole page, with its spare row, fits under the header,
+    // as the panel itself does; at full tile height most of the page is out of reach.
+    val wide = !oneUi && wideControlCentre()
+    val tileHeight = dimensionResource(id = R.dimen.common_tile_default_tile_height)
+    val budget = maxHeight ?: (LocalConfiguration.current.screenHeightDp.dp - WideEditorReserved)
+    val editRows = maxOf((pages.maxOfOrNull { PenguinGrid.rows(it) } ?: 0) + 1, 4)
+    val wideCell =
+        if (!wide) null
+        else
+            minOf(tileHeight, (budget - WideEditorChrome - PenguinGridGap * (editRows - 1)) / editRows)
+                .coerceAtLeast(MinWideEditCell)
+    CompositionLocalProvider(
+        LocalPenguinGridLoose provides model.loose,
+        LocalPenguinCell provides (wideCell ?: LocalPenguinCell.current),
+    ) {
     val mediaShown = viewModel.showMedia && viewModel.hasMediaCards
     val editTiles by editViewModel.tiles.collectAsStateWithLifecycle(emptyList())
     val tilesBySpec = remember(editTiles) { editTiles.associateBy { it.tileSpec } }
@@ -268,7 +297,7 @@ private fun ContentScope.PenguinGridEditorContent(
     val scope = rememberCoroutineScope()
     val pageHeight = penguinPageHeight(pages, extraRows = 1)
     val horizontalMargin = PenguinGridMargin
-    val rowHeight = dimensionResource(id = R.dimen.common_tile_default_tile_height)
+    val rowHeight = penguinCell()
     val gap = PenguinGridGap
     val density = LocalDensity.current
 
@@ -280,6 +309,15 @@ private fun ContentScope.PenguinGridEditorContent(
         modifier =
             modifier
                 .fillMaxWidth()
+                .then(
+                    if (wideCell != null) {
+                        val columns = PenguinGrid.COLUMNS
+                        Modifier.wrapContentWidth()
+                            .width(wideCell * columns + gap * (columns - 1) + horizontalMargin * 2)
+                    } else {
+                        Modifier
+                    }
+                )
                 .then(
                     if (oneUi) {
                         Modifier.onGloballyPositioned { viewport = it.boundsInRoot() }
@@ -481,35 +519,35 @@ private fun ContentScope.PenguinGridEditorContent(
                                     ) ?: return@awaitEachGesture
                                 try {
                                     var started: Drag? = null
-                                    if (oneUi) {
-                                        var last = down.position
-                                        val moved =
-                                            withTimeoutOrNull(LiftMillis) {
-                                                while (true) {
-                                                    val event =
-                                                        awaitPointerEvent(PointerEventPass.Initial)
-                                                    val change =
-                                                        event.changes.firstOrNull { it.id == down.id }
-                                                    if (change == null || !change.pressed) break
-                                                    last = change.position
-                                                    if (
-                                                        (last - down.position).getDistance() >
-                                                            viewConfiguration.touchSlop
-                                                    ) {
-                                                        break
-                                                    }
+                                    // A tile lifts after a short hold; a swipe before that
+                                    // turns the page instead of moving the tile.
+                                    var last = down.position
+                                    val moved =
+                                        withTimeoutOrNull(LiftMillis) {
+                                            while (true) {
+                                                val event =
+                                                    awaitPointerEvent(PointerEventPass.Initial)
+                                                val change =
+                                                    event.changes.firstOrNull { it.id == down.id }
+                                                if (change == null || !change.pressed) break
+                                                last = change.position
+                                                if (
+                                                    (last - down.position).getDistance() >
+                                                        viewConfiguration.touchSlop
+                                                ) {
+                                                    break
                                                 }
-                                                true
                                             }
-                                        if (moved != null) return@awaitEachGesture
-                                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                                        started =
-                                            Drag(hit, page, down.position - currentMetrics.origin(hit))
-                                                .also {
-                                                    it.pointer = last
-                                                    drag = it
-                                                }
-                                    }
+                                            true
+                                        }
+                                    if (moved != null) return@awaitEachGesture
+                                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    started =
+                                        Drag(hit, page, down.position - currentMetrics.origin(hit))
+                                            .also {
+                                                it.pointer = last
+                                                drag = it
+                                            }
                                     while (true) {
                                         val event = awaitPointerEvent(PointerEventPass.Initial)
                                         val change = event.changes.firstOrNull { it.id == down.id } ?: break
@@ -657,9 +695,11 @@ private fun ContentScope.PenguinGridEditorContent(
                 }
             }
 
-            Spacer(Modifier.height(16.dp))
+            if (wideCell == null) Spacer(Modifier.height(16.dp))
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                if (oneUi) {
+                if (wideCell != null) {
+                    // No room under the grid in landscape: the header has the add button.
+                } else if (oneUi) {
                     Row(
                         modifier =
                             Modifier.clip(CircleShape)

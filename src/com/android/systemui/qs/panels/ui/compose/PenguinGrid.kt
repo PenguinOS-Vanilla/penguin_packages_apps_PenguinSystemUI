@@ -114,6 +114,48 @@ object PenguinGrid {
         return page.map { if (it.y < split) it else it.copy(x = it.x + COLUMNS, y = it.y - split) }
     }
 
+    /** Folds the pages for landscape, filling free cells from the following pages. */
+    fun foldWidePages(pages: List<List<Item>>): List<List<Item>> {
+        val rest = pages.map { it.toMutableList() }.toMutableList()
+        val out = mutableListOf<List<Item>>()
+        for (index in rest.indices) {
+            if (index > 0 && rest[index].isEmpty()) continue
+            val page = foldWide(rest[index]).toMutableList()
+            var next = index + 1
+            while (next < rest.size) {
+                val from = rest[next]
+                if (from.isEmpty()) {
+                    next++
+                    continue
+                }
+                if (!isTilePage(from)) break
+                val moved = mutableListOf<Item>()
+                for (item in from.sortedWith(readingOrder)) {
+                    page.add(fitWide(page, item) ?: break)
+                    moved.add(item)
+                }
+                from.removeAll(moved)
+                if (from.isNotEmpty()) {
+                    rest[next] = compact(from).toMutableList()
+                    break
+                }
+                next++
+            }
+            out.add(page)
+        }
+        return out
+    }
+
+    private fun fitWide(placed: List<Item>, item: Item): Item? {
+        for (y in 0..WIDE_ROWS - item.h) {
+            for (x in 0..COLUMNS * 2 - item.w) {
+                val candidate = item.copy(x = x, y = y)
+                if (placed.none { it.overlaps(candidate) }) return candidate
+            }
+        }
+        return null
+    }
+
     private fun stack(pages: List<List<Item>>): List<List<Item>> {
         if (pages.size < 2) return pages
         var top = 0

@@ -147,7 +147,7 @@ internal fun penguinModuleHeight(rows: Int): Dp {
 
 internal val LocalPenguinGridFlavor = compositionLocalOf { PenguinGrid.Flavor.ControlCentre }
 
-private val LocalPenguinCell = compositionLocalOf<Dp?> { null }
+internal val LocalPenguinCell = compositionLocalOf<Dp?> { null }
 
 private val LocalPenguinExpandRequest = compositionLocalOf<(() -> Unit)?> { null }
 
@@ -201,7 +201,7 @@ fun ContentScope.PenguinQuickQuickSettings(
 private val WideReservedHeight = 96.dp
 
 @Composable
-private fun penguinCell(): Dp =
+internal fun penguinCell(): Dp =
     LocalPenguinCell.current ?: dimensionResource(id = R.dimen.common_tile_default_tile_height)
 
 private val MinWideCell = 40.dp
@@ -361,7 +361,7 @@ private fun ContentScope.PenguinGridPages(
             if (combined) model.pages.filterIndexed { i, page -> i == 0 || !isModulePage(page) }
             else model.pages
         when {
-            wide -> shown.map(PenguinGrid::foldWide)
+            wide -> PenguinGrid.foldWidePages(shown)
             fitRows != null -> PenguinGrid.paginate(shown, fitRows)
             else -> shown
         }
