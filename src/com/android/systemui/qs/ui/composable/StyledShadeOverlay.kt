@@ -362,7 +362,7 @@ private fun VerticalSeparator(height: Dp) {
 
 @Composable
 private fun Modifier.bodyScroll(): Modifier {
-    if (LocalQsWide.current) return this
+    if (LocalQsWide.current || LocalQsWideFit.current != null) return this
     val scroll = rememberScrollState()
     // Drop the scroller during the switch, as its clip cuts the trailing rows.
     if (LocalCosSwitchMotion.current?.active != true) return verticalScroll(scroll)
