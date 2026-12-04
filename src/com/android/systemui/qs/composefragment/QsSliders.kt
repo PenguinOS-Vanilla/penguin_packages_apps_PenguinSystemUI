@@ -40,7 +40,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Arrangement.spacedBy
@@ -362,8 +361,26 @@ fun VolumeLayout(
     val cosVolume =
         LocalQsPanelStyle.current == QsPanelStyle.ColorOs || rememberCosFeature(CosFeature.QuickSettings)
 
+    // The level a tap brings back after muting, or after the slider was dragged to zero.
+    var restoreVolume by remember { mutableStateOf(0) }
     val toggleMute = {
-        audioManager.adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_TOGGLE_MUTE, 0)
+        val volume = audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+        when {
+            audioManager.isStreamMute(AudioManager.STREAM_MUSIC) ->
+                audioManager.adjustStreamVolume(
+                    AudioManager.STREAM_MUSIC, AudioManager.ADJUST_UNMUTE, 0
+                )
+            volume == 0 -> {
+                val level = restoreVolume.takeIf { it > 0 } ?: (maxVolume / 3).coerceAtLeast(1)
+                audioManager.setStreamVolume(AudioManager.STREAM_MUSIC, level, 0)
+            }
+            else -> {
+                restoreVolume = volume
+                audioManager.adjustStreamVolume(
+                    AudioManager.STREAM_MUSIC, AudioManager.ADJUST_MUTE, 0
+                )
+            }
+        }
         updateVolumeState()
         Unit
     }
@@ -755,68 +772,68 @@ fun Modifier.sliderGesturesHorizontal(
     onValueChanged: (Float) -> Unit,
     onValueChangeFinished: (Float) -> Unit,
     onLongPress: () -> Unit,
-): Modifier = pointerInput(Unit) {
-    awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false)
-        val longPressTimeout = viewConfiguration.longPressTimeoutMillis
-        var isLongPress = false
-        val longPressJob =
-            scope.launch {
-                delay(longPressTimeout)
-                onLongPress()
-                isLongPress = true
-            }
-        var lastProgress = 0f
-        drag(down.id) { change ->
-            if (change.pressed) {
-                longPressJob.cancel()
-                if (!isLongPress) {
-                    change.consume()
-                    val newProgress = (change.position.x / size.width).coerceIn(0f, 1f)
-                    lastProgress = newProgress
-                    onValueChanged(newProgress)
-                }
-            }
-        }
-        longPressJob.cancel()
-        if (!isLongPress) {
-            onValueChangeFinished(lastProgress)
-        }
-    }
-}
+): Modifier = sliderPointer(scope, vertical = false, onValueChanged, onValueChangeFinished, onLongPress)
 
 fun Modifier.sliderGestures(
     scope: CoroutineScope,
     onValueChanged: (Float) -> Unit,
     onValueChangeFinished: (Float) -> Unit,
     onLongPress: () -> Unit
+): Modifier = sliderPointer(scope, vertical = true, onValueChanged, onValueChangeFinished, onLongPress)
+
+/**
+ * Dragging sets the level; a tap or a long press runs [onToggle] (auto brightness, mute). The
+ * slider keeps the whole gesture, so a tap on it never reaches the shade behind and closes it.
+ */
+private fun Modifier.sliderPointer(
+    scope: CoroutineScope,
+    vertical: Boolean,
+    onValueChanged: (Float) -> Unit,
+    onValueChangeFinished: (Float) -> Unit,
+    onToggle: () -> Unit,
 ): Modifier = pointerInput(Unit) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
-        val longPressTimeout = viewConfiguration.longPressTimeoutMillis
+        down.consume()
         var isLongPress = false
         val longPressJob =
             scope.launch {
-                delay(longPressTimeout)
-                onLongPress()
+                delay(viewConfiguration.longPressTimeoutMillis)
                 isLongPress = true
+                onToggle()
             }
+        var dragged = false
         var lastProgress = 0f
-        drag(down.id) { change ->
-            if (change.pressed) {
-                longPressJob.cancel()
-                if (!isLongPress) {
-                    change.consume()
-                    val height = size.height
-                    val newProgress = (1f - (change.position.y / height)).coerceIn(0f, 1f)
-                    lastProgress = newProgress
-                    onValueChanged(newProgress)
+        var released = false
+        try {
+            while (true) {
+                val event = awaitPointerEvent()
+                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                change.consume()
+                if (!change.pressed) {
+                    released = true
+                    break
+                }
+                if (isLongPress) continue
+                if (!dragged &&
+                    (change.position - down.position).getDistance() > viewConfiguration.touchSlop
+                ) {
+                    dragged = true
+                    longPressJob.cancel()
+                }
+                if (dragged) {
+                    lastProgress =
+                        if (vertical) (1f - change.position.y / size.height).coerceIn(0f, 1f)
+                        else (change.position.x / size.width).coerceIn(0f, 1f)
+                    onValueChanged(lastProgress)
                 }
             }
+        } finally {
+            longPressJob.cancel()
         }
-        longPressJob.cancel()
-        if (!isLongPress) {
-            onValueChangeFinished(lastProgress)
+        when {
+            dragged -> onValueChangeFinished(lastProgress)
+            released && !isLongPress -> onToggle()
         }
     }
 }
