@@ -9,4 +9,11 @@
     <string name="cos_edit_hint">Hold and drag to rearrange</string>
     <string name="cos_edit_more">More tiles</string>
     <string name="cos_tile_tip_off"><xliff:g id="tile" example="Aeroplane mode">%1$s</xliff:g> off</string>
+    <!-- Penguin panel: brightness and volume opened large with a long press -->
+    <string name="penguin_sheet_auto_brightness">Auto brightness</string>
+    <string name="penguin_sheet_night_light">Night Light</string>
+    <string name="penguin_sheet_spatial_audio">Spatial audio</string>
+    <string name="penguin_sheet_on">On</string>
+    <string name="penguin_sheet_off">Off</string>
+    <string name="penguin_sheet_unavailable">Not available</string>
 </resources>

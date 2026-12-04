@@ -309,6 +309,7 @@ fun VolumeLayout(
     sliderHeight: Dp,
     interactive: Boolean = true,
     capsule: Boolean = false,
+    onLongPress: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val audioManager = remember(context) {
@@ -404,7 +405,8 @@ fun VolumeLayout(
                     value = sliderValue,
                     onValueChanged = onValueChanged,
                     onValueChangeFinished = onValueChangeFinished,
-                    onLongPress = toggleMute,
+                    onLongPress = onLongPress ?: toggleMute,
+                    onTap = toggleMute,
                     icon = icon,
                     modifier = Modifier,
                     housingHeight = sliderHeight,
@@ -435,7 +437,8 @@ fun VolumeLayout(
                     value = sliderValue,
                     onValueChanged = onValueChanged,
                     onValueChangeFinished = onValueChangeFinished,
-                    onLongPress = toggleMute,
+                    onLongPress = onLongPress ?: toggleMute,
+                    onTap = toggleMute,
                     icon = icon,
                     glassIconTint = LiquidGlassVolume,
                     modifier = Modifier,
@@ -461,6 +464,7 @@ fun BrightnessLayout(
     sliderHeight: Dp,
     interactive: Boolean = true,
     capsule: Boolean = false,
+    onLongPress: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val contentResolver = context.contentResolver
@@ -587,7 +591,8 @@ fun BrightnessLayout(
                     value = sliderValue,
                     onValueChanged = onValueChanged,
                     onValueChangeFinished = onValueChangeFinished,
-                    onLongPress = toggleBrightnessMode,
+                    onLongPress = onLongPress ?: toggleBrightnessMode,
+                    onTap = toggleBrightnessMode,
                     icon = icon,
                     modifier = Modifier,
                     housingHeight = sliderHeight,
@@ -619,7 +624,8 @@ fun BrightnessLayout(
                     value = sliderValue,
                     onValueChanged = onValueChanged,
                     onValueChangeFinished = onValueChangeFinished,
-                    onLongPress = toggleBrightnessMode,
+                    onLongPress = onLongPress ?: toggleBrightnessMode,
+                    onTap = toggleBrightnessMode,
                     icon = icon,
                     glassIconTint = LiquidGlassBrightness,
                     modifier = Modifier,
@@ -641,6 +647,7 @@ fun VerticalSlider(
     onValueChanged: (Float) -> Unit,
     onValueChangeFinished: (Float) -> Unit,
     onLongPress: () -> Unit,
+    onTap: () -> Unit = onLongPress,
     icon: Painter,
     modifier: Modifier = Modifier,
     housingHeight: Dp,
@@ -680,7 +687,9 @@ fun VerticalSlider(
                 else cornerRadius?.let { RoundedCornerShape(it) } ?: RoundedCornerShape(percent = 50)
             )
             .thenIf(interactive) {
-                Modifier.sliderGestures(scope, onValueChanged, onValueChangeFinished, onLongPress)
+                Modifier.sliderGestures(
+                    scope, onValueChanged, onValueChangeFinished, onLongPress, onTap,
+                )
             },
         contentAlignment = Alignment.BottomCenter
     ) {
@@ -718,6 +727,7 @@ fun HorizontalSlider(
     onValueChanged: (Float) -> Unit,
     onValueChangeFinished: (Float) -> Unit,
     onLongPress: () -> Unit,
+    onTap: () -> Unit = onLongPress,
     icon: Painter,
     modifier: Modifier = Modifier,
     housingHeight: Dp,
@@ -740,6 +750,7 @@ fun HorizontalSlider(
                         onValueChanged,
                         onValueChangeFinished,
                         onLongPress,
+                        onTap,
                     )
                 },
         contentAlignment = Alignment.CenterStart,
@@ -772,25 +783,27 @@ fun Modifier.sliderGesturesHorizontal(
     onValueChanged: (Float) -> Unit,
     onValueChangeFinished: (Float) -> Unit,
     onLongPress: () -> Unit,
-): Modifier = sliderPointer(scope, vertical = false, onValueChanged, onValueChangeFinished, onLongPress)
+    onTap: () -> Unit = onLongPress,
+): Modifier =
+    sliderPointer(scope, vertical = false, onValueChanged, onValueChangeFinished, onLongPress, onTap)
 
 fun Modifier.sliderGestures(
     scope: CoroutineScope,
     onValueChanged: (Float) -> Unit,
     onValueChangeFinished: (Float) -> Unit,
-    onLongPress: () -> Unit
-): Modifier = sliderPointer(scope, vertical = true, onValueChanged, onValueChangeFinished, onLongPress)
+    onLongPress: () -> Unit,
+    onTap: () -> Unit = onLongPress,
+): Modifier =
+    sliderPointer(scope, vertical = true, onValueChanged, onValueChangeFinished, onLongPress, onTap)
 
-/**
- * Dragging sets the level; a tap or a long press runs [onToggle] (auto brightness, mute). The
- * slider keeps the whole gesture, so a tap on it never reaches the shade behind and closes it.
- */
+/** Dragging sets the level; a tap runs [onTap] and a long press [onLongPress]. */
 private fun Modifier.sliderPointer(
     scope: CoroutineScope,
     vertical: Boolean,
     onValueChanged: (Float) -> Unit,
     onValueChangeFinished: (Float) -> Unit,
-    onToggle: () -> Unit,
+    onLongPress: () -> Unit,
+    onTap: () -> Unit,
 ): Modifier = pointerInput(Unit) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
@@ -800,7 +813,7 @@ private fun Modifier.sliderPointer(
             scope.launch {
                 delay(viewConfiguration.longPressTimeoutMillis)
                 isLongPress = true
-                onToggle()
+                onLongPress()
             }
         var dragged = false
         var lastProgress = 0f
@@ -833,7 +846,7 @@ private fun Modifier.sliderPointer(
         }
         when {
             dragged -> onValueChangeFinished(lastProgress)
-            released && !isLongPress -> onToggle()
+            released && !isLongPress -> onTap()
         }
     }
 }

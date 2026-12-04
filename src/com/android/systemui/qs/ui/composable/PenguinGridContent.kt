@@ -387,7 +387,10 @@ private fun ContentScope.PenguinGridPages(
     }
     LaunchedEffect(panelVisible) { if (!panelVisible) pagerState.scrollToPage(0) }
 
-    val expanded = ConnectivityFolderExpansion.expanded || PenguinMediaExpansion.expanded
+    val expanded =
+        ConnectivityFolderExpansion.expanded ||
+            PenguinMediaExpansion.expanded ||
+            PenguinSliderExpansion.sheet != PenguinSliderSheet.None
     val progress = remember { Animatable(0f) }
     LaunchedEffect(expanded) {
         progress.animateTo(
@@ -535,8 +538,18 @@ private fun ExpandedSheet(
 ) {
     var sheetBounds by remember { mutableStateOf<Rect?>(null) }
     var showingMedia by remember { mutableStateOf(PenguinMediaExpansion.expanded) }
-    if (PenguinMediaExpansion.expanded) showingMedia = true
-    else if (ConnectivityFolderExpansion.expanded) showingMedia = false
+    // The sheet keeps its content while it shrinks away after closing.
+    var sliderSheet by remember { mutableStateOf(PenguinSliderExpansion.sheet) }
+    if (PenguinMediaExpansion.expanded) {
+        showingMedia = true
+        sliderSheet = PenguinSliderSheet.None
+    } else if (ConnectivityFolderExpansion.expanded) {
+        showingMedia = false
+        sliderSheet = PenguinSliderSheet.None
+    } else if (PenguinSliderExpansion.sheet != PenguinSliderSheet.None) {
+        showingMedia = false
+        sliderSheet = PenguinSliderExpansion.sheet
+    }
 
     Box(Modifier.fillMaxWidth()) {
         Box(
@@ -574,7 +587,9 @@ private fun ExpandedSheet(
                   { panelBlurAlpha() * (progress() * 1.6f).coerceIn(0f, 1f) }
               }
           CompositionLocalProvider(LocalGlassBlurAlpha provides sheetBlurAlpha) {
-            if (showingMedia) {
+            if (sliderSheet != PenguinSliderSheet.None) {
+                PenguinSliderSheetContent(sliderSheet)
+            } else if (showingMedia) {
                 if (mediaShown) {
                     PenguinMediaCard(
                         viewModelFactory = viewModel.mediaViewModelFactory,
@@ -617,6 +632,7 @@ internal fun PenguinGridTheme(content: @Composable () -> Unit) {
 internal fun closeExpansions() {
     ConnectivityFolderExpansion.expanded = false
     PenguinMediaExpansion.expanded = false
+    PenguinSliderExpansion.sheet = PenguinSliderSheet.None
 }
 
 @Composable
@@ -633,6 +649,13 @@ internal fun ContentScope.GridItemContent(
     var bounds by remember { mutableStateOf<Rect?>(null) }
     val open = { PenguinGridOrigin.bounds = bounds }
     val expandRequest = LocalPenguinExpandRequest.current
+    // Like iOS, a long press opens the brightness or volume module large with its options.
+    val openSheet = { sheet: PenguinSliderSheet ->
+        open()
+        PenguinSliderExpansion.sheet = sheet
+        expandRequest?.invoke()
+        Unit
+    }
     val oneUi = LocalPenguinGridFlavor.current == PenguinGrid.Flavor.OneUi
     val loose = LocalPenguinGridLoose.current
     Box(modifier.onGloballyPositioned { bounds = it.boundsInRoot() }) {
@@ -711,6 +734,8 @@ internal fun ContentScope.GridItemContent(
                         verticalWidth = null,
                         sliderHeight = sliderHeight,
                         capsule = true,
+                        onLongPress =
+                            if (preview) null else ({ openSheet(PenguinSliderSheet.Brightness) }),
                     )
                 }
             PenguinGrid.VOLUME_SPEC ->
@@ -726,6 +751,8 @@ internal fun ContentScope.GridItemContent(
                         verticalWidth = null,
                         sliderHeight = sliderHeight,
                         capsule = true,
+                        onLongPress =
+                            if (preview) null else ({ openSheet(PenguinSliderSheet.Volume) }),
                     )
                 }
             else ->
