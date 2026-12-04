@@ -135,6 +135,7 @@ object PenguinGrid {
         largeTiles: Set<TileSpec>,
         preferredPage: Map<TileSpec, Int> = emptyMap(),
         flavor: Flavor = Flavor.ControlCentre,
+        legacy: Boolean = false,
     ): List<List<Item>> {
         val present = tiles.toSet()
         val seen = mutableSetOf<TileSpec>()
@@ -178,8 +179,11 @@ object PenguinGrid {
             val (w, h) = defaultSize(spec, spec in largeTiles)
             out[index].add(firstFree(out[index], spec, w, h))
         }
+        val compacted =
+            out.filterIndexed { index, page -> index == 0 || page.isNotEmpty() }.map(::compact)
         return paginate(
-            out.filterIndexed { index, page -> index == 0 || page.isNotEmpty() }.map(::compact),
+            if (legacy && flavor == Flavor.ControlCentre) repairSpills(compacted, flavor.maxRows)
+            else compacted,
             flavor.maxRows,
         )
     }
@@ -198,25 +202,80 @@ object PenguinGrid {
         return out
     }
 
-    fun paginate(pages: List<List<Item>>, maxRows: Int = MAX_ROWS): List<List<Item>> {
-        val out = mutableListOf<List<Item>>()
-        var carried = emptyList<Item>()
-        for (page in pages) {
-            carried = spill(page, out, maxRows)
-            while (carried.isNotEmpty()) {
-                val next = mutableListOf<Item>()
-                for (item in carried) next.add(firstFree(next, item.spec, item.w, item.h))
-                carried = spill(next, out, maxRows)
+    private val readingOrder = compareBy<Item>({ it.y }, { it.x })
+
+    private fun isTilePage(page: List<Item>) = page.isNotEmpty() && page.none { isModule(it.spec) }
+
+    private fun isModulePage(page: List<Item>) =
+        page.singleOrNull()?.spec.let { it == MEDIA_SPEC || it == FOLDER_SPEC }
+
+    private fun fitWithin(placed: List<Item>, item: Item, maxRows: Int): Item? {
+        for (y in 0..maxRows - item.h) {
+            for (x in 0..COLUMNS - item.w) {
+                val candidate = item.copy(x = x, y = y)
+                if (placed.none { it.overlaps(candidate) }) return candidate
             }
+        }
+        return null
+    }
+
+    /** Tiles past the last row move to free cells, then the next page. */
+    fun paginate(pages: List<List<Item>>, maxRows: Int = MAX_ROWS): List<List<Item>> {
+        val out = pages.map { it.toMutableList() }.toMutableList()
+        var index = 0
+        while (index < out.size) {
+            val page = out[index]
+            val over = page.filter { it.bottom > maxRows && !(it.y == 0 && it.h > maxRows) }
+            page.removeAll(over)
+            val rest = mutableListOf<Item>()
+            for (item in over.sortedWith(readingOrder)) {
+                val fitted = fitWithin(page, item, maxRows)
+                if (fitted != null) page.add(fitted) else rest.add(item)
+            }
+            if (rest.isNotEmpty()) {
+                val next = out.getOrNull(index + 1)?.takeIf(::isTilePage).orEmpty()
+                val merged = mutableListOf<Item>()
+                for (item in rest) merged.add(firstFree(merged, item.spec, item.w, item.h))
+                for (item in next.sortedWith(readingOrder)) {
+                    merged.add(firstFree(merged, item.spec, item.w, item.h))
+                }
+                if (next.isEmpty()) out.add(index + 1, merged) else out[index + 1] = merged
+            }
+            index++
         }
         return out
     }
 
-    private fun spill(page: List<Item>, out: MutableList<List<Item>>, maxRows: Int): List<Item> {
-        val (fits, over) = page.partition { it.bottom <= maxRows }
-        out.add(fits)
-        return over.sortedWith(compareBy({ it.y }, { it.x }))
+    /**
+     * Layouts saved before [LAYOUT_VERSION] kept every overflow as its own page; pull those
+     * plain tiles back into the free cells of the pages before them.
+     */
+    private fun repairSpills(pages: List<List<Item>>, maxRows: Int): List<List<Item>> {
+        val out = pages.map { it.toMutableList() }
+        for (index in 1 until out.size) {
+            if (!isTilePage(out[index])) continue
+            for (item in out[index].sortedWith(readingOrder)) {
+                for (target in 0 until index) {
+                    if (isModulePage(out[target])) continue
+                    val fitted = fitWithin(out[target], item, maxRows) ?: continue
+                    out[index].remove(item)
+                    out[target].add(fitted)
+                    break
+                }
+            }
+        }
+        return out.filterIndexed { index, page -> index == 0 || page.isNotEmpty() }
     }
+
+    private const val LAYOUT_VERSION = 2
+
+    fun isLegacy(json: String?): Boolean =
+        !json.isNullOrBlank() &&
+            try {
+                JSONObject(json.trim()).optInt("v", 1) < LAYOUT_VERSION
+            } catch (e: JSONException) {
+                true
+            }
 
     fun defaults(
         modules: Set<TileSpec>,
@@ -333,6 +392,7 @@ object PenguinGrid {
 
     fun serialize(pages: List<List<Item>>): String =
         JSONObject()
+            .put("v", LAYOUT_VERSION)
             .put(
                 "pages",
                 JSONArray(

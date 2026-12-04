@@ -253,7 +253,16 @@ internal fun rememberPenguinGridModel(viewModel: QuickSettingsContainerViewModel
     return remember(raw, modules, tiles, largeTiles, flavor, roundTiles) {
         val saved = PenguinGrid.parse(raw)
         val resolved =
-            saved?.let { PenguinGrid.resolve(it, modules, tiles, largeTiles, flavor = flavor) }
+            saved?.let {
+                PenguinGrid.resolve(
+                    it,
+                    modules,
+                    tiles,
+                    largeTiles,
+                    flavor = flavor,
+                    legacy = PenguinGrid.isLegacy(raw),
+                )
+            }
                 ?: PenguinGrid.defaults(modules, tiles, largeTiles, flavor)
         PenguinGridModel(
             modules = modules,
@@ -275,6 +284,16 @@ internal fun rememberPenguinGridModel(viewModel: QuickSettingsContainerViewModel
                     },
         )
     }
+}
+
+/** Rows that fit a scrolling host column, or null when the whole page fits. */
+@Composable
+private fun fittingRows(): Int? {
+    val available = LocalQsWideFit.current?.availableBodyPx ?: return null
+    val cell = with(LocalDensity.current) { penguinCell().toPx() }
+    val gap = with(LocalDensity.current) { PenguinGridGap.toPx() }
+    val rows = ((available + gap) / (cell + gap)).toInt()
+    return rows.coerceAtLeast(QQS_ROWS).takeIf { it < PenguinGrid.MAX_ROWS }
 }
 
 @Composable
@@ -336,11 +355,16 @@ private fun ContentScope.PenguinGridPages(
     modifier: Modifier,
 ) {
     val combined = contentKey != Overlays.QuickSettingsShade
-    val pages = remember(model.pages, wide, combined) {
+    val fitRows = if (wide) null else fittingRows()
+    val pages = remember(model.pages, wide, combined, fitRows) {
         val shown =
             if (combined) model.pages.filterIndexed { i, page -> i == 0 || !isModulePage(page) }
             else model.pages
-        if (wide) shown.map(PenguinGrid::foldWide) else shown
+        when {
+            wide -> shown.map(PenguinGrid::foldWide)
+            fitRows != null -> PenguinGrid.paginate(shown, fitRows)
+            else -> shown
+        }
     }
     val columns = if (wide) PenguinGrid.COLUMNS * 2 else PenguinGrid.COLUMNS
 
@@ -409,7 +433,7 @@ private fun ContentScope.PenguinGridPages(
     }
     val horizontalMargin = PenguinGridMargin
 
-    val wideFit = LocalQsWideFit.current.takeIf { wide }
+    val wideFit = LocalQsWideFit.current
     Box(
         modifier =
             modifier
