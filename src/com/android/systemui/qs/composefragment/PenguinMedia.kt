@@ -207,7 +207,13 @@ private fun PenguinMediaCardContent(
         snapshotFlow { pagerState.settledPage }
             .collect { if (it < cards.size) viewModel.onCardSelected(it) }
     }
-    HorizontalPager(state = pagerState, pageSpacing = PageGap, modifier = modifier) { page ->
+    // One card has nothing to page to; leave the sideways swipe to the panel switch.
+    HorizontalPager(
+        state = pagerState,
+        pageSpacing = PageGap,
+        userScrollEnabled = cards.size > 1,
+        modifier = modifier,
+    ) { page ->
         val card = cards[page]
         val dots: @Composable () -> Unit = { PageDots(cards.size, pagerState.currentPage) }
         val seekColor = rememberCosMediaColor((card.background as? CommonIcon.Loaded)?.drawable)

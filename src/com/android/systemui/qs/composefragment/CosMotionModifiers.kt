@@ -6,6 +6,19 @@
 package com.android.systemui.qs.composefragment
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
+import androidx.compose.foundation.gestures.stopScroll
+import androidx.compose.foundation.pager.PagerDefaults
+import androidx.compose.foundation.pager.PagerState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.input.pointer.util.addPointerInputChange
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -150,6 +163,47 @@ fun Modifier.cosPagerEdges(edges: PagerEdges): Modifier {
         )
 }
 
+/** Pages a COS tile pager by hand (userScrollEnabled = false), taking only drags it can follow. */
+@Composable
+fun Modifier.cosPagerDrag(pager: PagerState, enabled: Boolean = true): Modifier {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val fling = PagerDefaults.flingBehavior(pager)
+    val scope = rememberCoroutineScope()
+    if (!enabled) return this
+    return pointerInput(pager, rtl, fling) {
+        // The pager scrolls forward for a positive delta whichever way the layout runs.
+        fun scrollDelta(dx: Float) = if (rtl) dx else -dx
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            if (pager.isScrollInProgress) scope.launch { pager.stopScroll() }
+            val tracker = VelocityTracker()
+            tracker.addPointerInputChange(down)
+            var taken = false
+            val start =
+                awaitHorizontalTouchSlopOrCancellation(down.id) { change, overSlop ->
+                    val delta = scrollDelta(overSlop)
+                    val canFollow =
+                        if (delta < 0f) pager.canScrollBackward else pager.canScrollForward
+                    if (canFollow) {
+                        change.consume()
+                        pager.dispatchRawDelta(delta)
+                        taken = true
+                    }
+                }
+            if (start == null || !taken) return@awaitEachGesture
+            tracker.addPointerInputChange(start)
+            val ended =
+                horizontalDrag(start.id) { change ->
+                    tracker.addPointerInputChange(change)
+                    pager.dispatchRawDelta(scrollDelta(change.positionChange().x))
+                    change.consume()
+                }
+            val velocity = if (ended) scrollDelta(tracker.calculateVelocity().x) else 0f
+            scope.launch { pager.scroll { with(fling) { performFling(velocity) } } }
+        }
+    }
+}
+
 /** Pads a page of a pager widened by [cosPagerEdges] back to the pager's own width. */
 @Composable
 fun Modifier.cosPageEdges(edges: PagerEdges): Modifier {
@@ -160,27 +214,3 @@ fun Modifier.cosPageEdges(edges: PagerEdges): Modifier {
     )
 }
 
-/**
- * Swiping past the last page has no panel to switch to, but the scene would still take the
- * leftover drag and start the switch the other way, holding the panel as if stuck. Keep it here.
- */
-@Composable
-fun Modifier.cosPagerEndStop(): Modifier {
-    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val connection =
-        remember(rtl) {
-            object : NestedScrollConnection {
-                private fun towardEnd(x: Float) = if (rtl) x > 0f else x < 0f
-
-                override fun onPostScroll(
-                    consumed: Offset,
-                    available: Offset,
-                    source: NestedScrollSource,
-                ): Offset = if (towardEnd(available.x)) Offset(available.x, 0f) else Offset.Zero
-
-                override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
-                    if (towardEnd(available.x)) Velocity(available.x, 0f) else Velocity.Zero
-            }
-        }
-    return nestedScroll(connection)
-}

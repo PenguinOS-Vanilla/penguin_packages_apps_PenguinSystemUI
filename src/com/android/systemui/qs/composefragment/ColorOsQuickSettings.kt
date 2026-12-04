@@ -513,15 +513,15 @@ fun ColorOsTileGrid(tiles: List<TileViewModel>, modifier: Modifier = Modifier) {
     val pager = rememberPagerState { pages.size }
     val edges = remember { PagerEdges() }
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        // A single page has nothing to scroll; leave sideways swipes to the panel switch.
         HorizontalPager(
             state = pager,
-            userScrollEnabled = pages.size > 1,
+            // Paged by cosPagerDrag, which leaves drags past the first page to the panel switch.
+            userScrollEnabled = false,
             modifier =
                 Modifier.cosSwitchRow()
                     .fillMaxWidth()
                     .cosPagerEdges(edges)
-                    .cosPagerEndStop()
+                    .cosPagerDrag(pager, enabled = pages.size > 1)
                     .height(ColorOsTileRowHeight * rows + ColorOsGridHeadroom),
             verticalAlignment = Alignment.Top,
         ) { page ->
