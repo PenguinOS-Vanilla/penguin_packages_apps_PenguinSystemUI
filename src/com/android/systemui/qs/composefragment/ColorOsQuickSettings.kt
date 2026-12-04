@@ -511,6 +511,7 @@ fun ColorOsTileGrid(tiles: List<TileViewModel>, modifier: Modifier = Modifier) {
     val pages = remember(tiles, rows) { tiles.chunked(ColorOsColumns * rows) }
     if (pages.isEmpty()) return
     val pager = rememberPagerState { pages.size }
+    val edges = remember { PagerEdges() }
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         // A single page has nothing to scroll; leave sideways swipes to the panel switch.
         HorizontalPager(
@@ -519,12 +520,13 @@ fun ColorOsTileGrid(tiles: List<TileViewModel>, modifier: Modifier = Modifier) {
             modifier =
                 Modifier.cosSwitchRow()
                     .fillMaxWidth()
-                    .lunarisPagerOverflow()
+                    .cosPagerEdges(edges)
+                    .cosPagerEndStop()
                     .height(ColorOsTileRowHeight * rows + ColorOsGridHeadroom),
             verticalAlignment = Alignment.Top,
         ) { page ->
             Column(
-                Modifier.lunarisPageOverflow().fillMaxWidth().padding(top = ColorOsGridHeadroom)
+                Modifier.cosPageEdges(edges).fillMaxWidth().padding(top = ColorOsGridHeadroom)
             ) {
                 pages[page].chunked(ColorOsColumns).forEachIndexed { rowIndex, row ->
                     Row(

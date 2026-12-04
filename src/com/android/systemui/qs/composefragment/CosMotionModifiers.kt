@@ -6,6 +6,21 @@
 package com.android.systemui.qs.composefragment
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Velocity
+import kotlin.math.roundToInt
 import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.padding
@@ -107,3 +122,65 @@ fun Modifier.lunarisPagerOverflow(): Modifier {
 @Composable
 fun Modifier.lunarisPageOverflow(): Modifier =
     padding(horizontal = com.android.systemui.penguin.lunarisSwipeOverflow())
+
+/** How far, per side, a COS tile pager reaches past its own bounds to the window's edges. */
+@Stable
+class PagerEdges {
+    var start by mutableIntStateOf(0)
+    var end by mutableIntStateOf(0)
+}
+
+/** Widens the pager to the window's edges; pad its pages with [cosPageEdges]. */
+@Composable
+fun Modifier.cosPagerEdges(edges: PagerEdges): Modifier {
+    val overflow = com.android.systemui.penguin.lunarisSwipeOverflow()
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    return onGloballyPositioned { coordinates ->
+            // While the panels switch the rows bow sideways; keep the edges measured at rest.
+            if (overflow.value != 0f) return@onGloballyPositioned
+            val rootWidth = coordinates.findRootCoordinates().size.width
+            val left = coordinates.positionInRoot().x.roundToInt().coerceAtLeast(0)
+            val right = (rootWidth - left - coordinates.size.width).coerceAtLeast(0)
+            edges.start = if (rtl) right else left
+            edges.end = if (rtl) left else right
+        }
+        .dynamicPadding(
+            start = { -maxOf(edges.start, overflow.roundToPx()) },
+            end = { -maxOf(edges.end, overflow.roundToPx()) },
+        )
+}
+
+/** Pads a page of a pager widened by [cosPagerEdges] back to the pager's own width. */
+@Composable
+fun Modifier.cosPageEdges(edges: PagerEdges): Modifier {
+    val overflow = com.android.systemui.penguin.lunarisSwipeOverflow()
+    return dynamicPadding(
+        start = { maxOf(edges.start, overflow.roundToPx()) },
+        end = { maxOf(edges.end, overflow.roundToPx()) },
+    )
+}
+
+/**
+ * Swiping past the last page has no panel to switch to, but the scene would still take the
+ * leftover drag and start the switch the other way, holding the panel as if stuck. Keep it here.
+ */
+@Composable
+fun Modifier.cosPagerEndStop(): Modifier {
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val connection =
+        remember(rtl) {
+            object : NestedScrollConnection {
+                private fun towardEnd(x: Float) = if (rtl) x > 0f else x < 0f
+
+                override fun onPostScroll(
+                    consumed: Offset,
+                    available: Offset,
+                    source: NestedScrollSource,
+                ): Offset = if (towardEnd(available.x)) Offset(available.x, 0f) else Offset.Zero
+
+                override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+                    if (towardEnd(available.x)) Velocity(available.x, 0f) else Velocity.Zero
+            }
+        }
+    return nestedScroll(connection)
+}
