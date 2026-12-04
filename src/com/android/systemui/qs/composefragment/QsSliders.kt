@@ -581,8 +581,9 @@ fun BrightnessLayout(
             val icon =
                 painterResource(
                     id =
-                        if (liquidGlassOn) R.drawable.lg_glyph_sun_max_fill
-                        else if (isAuto) R.drawable.ic_qs_brightness_auto_on_new
+                        // Auto brightness shows on every style, Liquid Glass included.
+                        if (isAuto) R.drawable.ic_qs_brightness_auto_on_new
+                        else if (liquidGlassOn) R.drawable.lg_glyph_sun_max_fill
                         else R.drawable.ic_qs_brightness_auto_off_new
                 )
             if (horizontal) {

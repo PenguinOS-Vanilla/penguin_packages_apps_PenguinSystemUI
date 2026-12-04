@@ -16,6 +16,7 @@ import android.os.UserHandle
 import android.provider.Settings
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -57,6 +58,7 @@ import com.android.systemui.qs.composefragment.BrightnessLayout
 import com.android.systemui.qs.composefragment.VolumeLayout
 import com.android.systemui.qs.composefragment.glassSurface
 import com.android.systemui.qs.shared.style.glassRim
+import com.android.systemui.qs.shared.style.liquidGlassOn
 import com.android.systemui.res.R
 import com.penguin.systemui.R as PenguinR
 import kotlinx.coroutines.Dispatchers
@@ -93,22 +95,26 @@ internal fun PenguinSliderSheetContent(sheet: PenguinSliderSheet) {
     ) {
         when (sheet) {
             PenguinSliderSheet.Volume -> {
-                VolumeLayout(
-                    enable = true,
-                    verticalWidth = SheetSliderWidth,
-                    sliderHeight = sheetSliderHeight(),
-                    capsule = true,
-                )
+                SheetTrack {
+                    VolumeLayout(
+                        enable = true,
+                        verticalWidth = SheetSliderWidth,
+                        sliderHeight = sheetSliderHeight(),
+                        capsule = true,
+                    )
+                }
                 Spacer(Modifier.height(24.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) { SpatialAudioToggle() }
             }
             else -> {
-                BrightnessLayout(
-                    enable = true,
-                    verticalWidth = SheetSliderWidth,
-                    sliderHeight = sheetSliderHeight(),
-                    capsule = true,
-                )
+                SheetTrack {
+                    BrightnessLayout(
+                        enable = true,
+                        verticalWidth = SheetSliderWidth,
+                        sliderHeight = sheetSliderHeight(),
+                        capsule = true,
+                    )
+                }
                 Spacer(Modifier.height(24.dp))
                 Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
                     AutoBrightnessToggle()
@@ -116,6 +122,23 @@ internal fun PenguinSliderSheetContent(sheet: PenguinSliderSheet) {
                 }
             }
         }
+    }
+}
+
+/** Under Liquid Glass the slider gets its own light track and rim. */
+@Composable
+private fun SheetTrack(content: @Composable () -> Unit) {
+    if (!liquidGlassOn) {
+        content()
+        return
+    }
+    val shape = RoundedCornerShape(percent = 50)
+    androidx.compose.foundation.layout.Box(
+        Modifier.clip(shape)
+            .background(Color.White.copy(alpha = 0.14f))
+            .border(1.dp, Color.White.copy(alpha = 0.35f), shape)
+    ) {
+        content()
     }
 }
 
@@ -222,7 +245,9 @@ private fun NightLightToggle() {
         }
     val on = activated == 1
     SheetToggle(
-        icon = if (on) R.drawable.qs_nightlight_icon_on else R.drawable.qs_nightlight_icon_off,
+        // A plain vector: the QS Night Light icons are animated vectors, which painterResource
+        // cannot load (it crashed SystemUI).
+        icon = R.drawable.lg_glyph_moon_fill,
         label = stringResource(PenguinR.string.penguin_sheet_night_light),
         state = stringResource(if (on) PenguinR.string.penguin_sheet_on else PenguinR.string.penguin_sheet_off),
         on = on,
