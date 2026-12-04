@@ -5,6 +5,10 @@
 
 package com.android.systemui.qs.ui.composable
 
+import android.media.AudioDeviceCallback
+import android.media.AudioDeviceInfo
+import androidx.compose.foundation.layout.Box
+import androidx.compose.ui.text.style.TextOverflow
 import android.database.ContentObserver
 import android.hardware.display.ColorDisplayManager
 import android.media.AudioAttributes
@@ -26,7 +30,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -77,53 +80,155 @@ private val SheetCorner = 32.dp
 private val SheetSliderWidth = 112.dp
 private val ToggleSize = 56.dp
 
-/** The big slider takes about a third of the screen height, so it fits in landscape too. */
+/** Landscape puts the slider beside its options, as iOS does, so it can stand taller. */
 @Composable
-private fun sheetSliderHeight() =
-    (LocalConfiguration.current.screenHeightDp * 0.32f).dp.coerceIn(140.dp, 320.dp)
+private fun sheetLandscape(): Boolean =
+    LocalConfiguration.current.let { it.screenWidthDp > it.screenHeightDp }
+
+/**
+ * The big slider takes a third of the screen height in portrait and the grid height in landscape.
+ */
+@Composable
+private fun sheetSliderHeight(landscape: Boolean) =
+    (LocalConfiguration.current.screenHeightDp * if (landscape) 0.6f else 0.32f)
+        .dp
+        .coerceIn(140.dp, 320.dp)
 
 @Composable
 internal fun PenguinSliderSheetContent(sheet: PenguinSliderSheet) {
-    Column(
-        modifier =
-            Modifier.fillMaxWidth()
-                .clip(RoundedCornerShape(SheetCorner))
-                .background(glassSurface())
-                .glassRim(RoundedCornerShape(SheetCorner))
-                .padding(vertical = 24.dp, horizontal = 16.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        when (sheet) {
-            PenguinSliderSheet.Volume -> {
-                SheetTrack {
-                    VolumeLayout(
-                        enable = true,
-                        verticalWidth = SheetSliderWidth,
-                        sliderHeight = sheetSliderHeight(),
-                        capsule = true,
-                    )
-                }
-                Spacer(Modifier.height(24.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) { SpatialAudioToggle() }
-            }
-            else -> {
-                SheetTrack {
-                    BrightnessLayout(
-                        enable = true,
-                        verticalWidth = SheetSliderWidth,
-                        sliderHeight = sheetSliderHeight(),
-                        capsule = true,
-                    )
-                }
-                Spacer(Modifier.height(24.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
-                    AutoBrightnessToggle()
-                    NightLightToggle()
-                }
+    val landscape = sheetLandscape()
+    val sliderHeight = sheetSliderHeight(landscape)
+    val slider: @Composable () -> Unit = {
+        SheetTrack {
+            if (sheet == PenguinSliderSheet.Volume) {
+                VolumeLayout(
+                    enable = true,
+                    verticalWidth = SheetSliderWidth,
+                    sliderHeight = sliderHeight,
+                    capsule = true,
+                )
+            } else {
+                BrightnessLayout(
+                    enable = true,
+                    verticalWidth = SheetSliderWidth,
+                    sliderHeight = sliderHeight,
+                    capsule = true,
+                )
             }
         }
     }
+    val toggles: @Composable () -> Unit = {
+        if (sheet == PenguinSliderSheet.Volume) {
+            SpatialAudioToggle()
+        } else {
+            AutoBrightnessToggle()
+            NightLightToggle()
+        }
+    }
+    if (landscape) {
+        // No card: the label, the slider and its options stand on the blurred panel.
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 24.dp, horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                if (sheet == PenguinSliderSheet.Volume) {
+                    OutputDeviceLabel()
+                } else {
+                    Icon(
+                        painter = painterResource(R.drawable.lg_glyph_sun_max_fill),
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(SideIconSize),
+                    )
+                }
+            }
+            slider()
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    toggles()
+                }
+            }
+        }
+    } else {
+        Column(
+            modifier =
+                Modifier.fillMaxWidth()
+                    .clip(RoundedCornerShape(SheetCorner))
+                    .background(glassSurface())
+                    .glassRim(RoundedCornerShape(SheetCorner))
+                    .padding(vertical = 24.dp, horizontal = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            slider()
+            Spacer(Modifier.height(24.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) { toggles() }
+        }
+    }
 }
+
+private val SideIconSize = 48.dp
+
+/** Where media plays now, as iOS names the AirPods beside its volume slider. */
+@Composable
+private fun OutputDeviceLabel() {
+    val context = LocalContext.current
+    val audio = remember(context) { context.getSystemService(AudioManager::class.java) }
+    var output by remember { mutableStateOf(mediaOutput(audio)) }
+    DisposableEffect(audio) {
+        val callback =
+            object : AudioDeviceCallback() {
+                override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>?) {
+                    output = mediaOutput(audio)
+                }
+
+                override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>?) {
+                    output = mediaOutput(audio)
+                }
+            }
+        audio.registerAudioDeviceCallback(callback, Handler(Looper.getMainLooper()))
+        onDispose { audio.unregisterAudioDeviceCallback(callback) }
+    }
+    val external = output?.takeIf { it.type != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+    val name =
+        external?.name?.takeIf { it.isNotBlank() }
+            ?: stringResource(com.android.settingslib.R.string.media_transfer_this_device_name)
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Icon(
+            painter =
+                painterResource(
+                    if (external != null) R.drawable.ic_headset
+                    else R.drawable.lg_glyph_speaker_2_fill
+                ),
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(SideIconSize),
+        )
+        Spacer(Modifier.height(12.dp))
+        Text(
+            name,
+            color = Color.White,
+            fontSize = 18.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun mediaOutput(audio: AudioManager): AudioDeviceAttributes? =
+    try {
+        audio
+            .getDevicesForAttributes(
+                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()
+            )
+            .firstOrNull()
+    } catch (e: SecurityException) {
+        null
+    }
 
 /** Under Liquid Glass the slider gets its own light track and rim. */
 @Composable

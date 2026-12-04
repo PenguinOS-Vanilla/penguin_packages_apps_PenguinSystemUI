@@ -16,6 +16,7 @@
 
 package com.android.systemui.qs.composefragment
 
+import androidx.compose.ui.platform.LocalConfiguration
 import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import com.android.systemui.media.controls.ui.compose.StyledNavigationSeekBar
 import com.android.systemui.media.controls.ui.compose.rememberMediaSeekBarStyle
@@ -549,6 +550,11 @@ private fun TallMediaCard(
 
 @Composable
 private fun ExpandedMediaPlayer(card: MediaCardViewModel, dots: @Composable () -> Unit) {
+    val configuration = LocalConfiguration.current
+    if (configuration.screenWidthDp > configuration.screenHeightDp) {
+        LandscapeExpandedMediaPlayer(card, dots, configuration.screenHeightDp)
+        return
+    }
     Column(
         modifier =
             Modifier.fillMaxWidth()
@@ -573,6 +579,44 @@ private fun ExpandedMediaPlayer(card: MediaCardViewModel, dots: @Composable () -
         Transport(card, card.navigation, ControlSize + 8.dp, ExpandedPlaySize)
         MusicVolumeSlider()
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { OutputPill(card) }
+    }
+}
+
+/** Landscape puts the artwork on the left and the controls beside it. */
+@Composable
+private fun LandscapeExpandedMediaPlayer(
+    card: MediaCardViewModel,
+    dots: @Composable () -> Unit,
+    screenHeightDp: Int,
+) {
+    val artworkSize = (screenHeightDp * 0.55f).dp.coerceIn(120.dp, 280.dp)
+    Row(
+        modifier =
+            Modifier.fillMaxWidth()
+                .clip(RoundedCornerShape(ExpandedCorner))
+                .background(glassSurface())
+                .glassRim(RoundedCornerShape(ExpandedCorner))
+                .padding(ExpandedPadding),
+        horizontalArrangement = Arrangement.spacedBy(24.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box {
+            Artwork(card.background, Modifier.size(artworkSize).clip(RoundedCornerShape(14.dp)))
+            Box(Modifier.align(Alignment.TopEnd).padding(10.dp)) { dots() }
+        }
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) { TrackText(card, MaterialTheme.typography.titleMedium) }
+                Waveform(card)
+            }
+            ScrubBar(card.navigation)
+            Transport(card, card.navigation, ControlSize + 8.dp, ExpandedPlaySize)
+            MusicVolumeSlider()
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { OutputPill(card) }
+        }
     }
 }
 
