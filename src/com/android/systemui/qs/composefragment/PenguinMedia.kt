@@ -1002,7 +1002,7 @@ private fun MediaCardContainer(
         Box(Modifier.clickable(onClick = expand)) { content() }
         return
     }
-    val expandable = remember { Expandable() }
+    val expandable = remember { Expandable.empty() }
     Expandable(
         expandable = expandable,
         controller = rememberExpandableController(color = Color.Transparent, shape = shape),
@@ -1206,7 +1206,7 @@ private fun myUiControls(
 
 @Composable
 private fun OutputChip(chip: MediaDeviceChipViewModel, background: Color, foreground: Color) {
-    val expandable = remember { Expandable() }
+    val expandable = remember { Expandable.empty() }
     val interactive = LocalMediaCardInteractive.current
     Expandable(
         expandable = expandable,
