@@ -16,6 +16,14 @@
 
 package com.android.systemui.qs.ui.composable
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Spring
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.animation.core.Animatable
 import com.android.systemui.penguin.CosFeature
 import com.android.systemui.penguin.CosShadeSwitch
@@ -435,16 +443,50 @@ private fun ContentScope.ColorOsQuickSettingsContent(
                 shownProgress = { minOf(host.shownProgress(), own.shownProgress()) },
             )
         }
+    // Like the Penguin panel, a long press on a slider opens it large with its options.
+    val sheetOpen = PenguinSliderExpansion.sheet != PenguinSliderSheet.None
+    val sheetProgress = remember { Animatable(0f) }
+    LaunchedEffect(sheetOpen) {
+        sheetProgress.animateTo(
+            if (sheetOpen) 1f else 0f,
+            spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+        )
+    }
+    // The sheet keeps its content while it shrinks away after closing.
+    var shownSheet by remember { mutableStateOf(PenguinSliderExpansion.sheet) }
+    if (sheetOpen) shownSheet = PenguinSliderExpansion.sheet
+    val sheetShowing = sheetOpen || sheetProgress.value > 0.01f
+    BackHandler(enabled = sheetOpen) { closeExpansions() }
+    LaunchedEffect(transition) {
+        snapshotFlow { transition.leaving }.collect { if (it) closeExpansions() }
+    }
+    val outerGlass = LocalGlassBlurAlpha.current
+    val panelGlass = remember(outerGlass) { { outerGlass() * (1f - sheetProgress.value) } }
+    val sheetGlass =
+        remember(outerGlass) {
+            { outerGlass() * (sheetProgress.value * 1.6f).coerceIn(0f, 1f) }
+        }
+
     // Each module's glass fades with it as the panel cascades out (CosModuleGlass).
     CompositionLocalProvider(LocalQsHostTransition provides transition) {
+      Box(
+          modifier
+              .element(Elements.QuickSettingsContent)
+              .padding(horizontal = dimensionResource(id = R.dimen.qs_horizontal_margin))
+              .sysuiResTag("quick_settings_panel")
+      ) {
+       CompositionLocalProvider(LocalGlassBlurAlpha provides panelGlass) {
         QsColumns(
             gap = ColorOsGap,
             modifier =
-                modifier
-                    .element(Elements.QuickSettingsContent)
-                    .padding(horizontal = dimensionResource(id = R.dimen.qs_horizontal_margin))
-                    .sysuiResTag("quick_settings_panel"),
-            first = { ColorOsHeader(viewModel, interactable) },
+                Modifier.graphicsLayer {
+                        val f = sheetProgress.value
+                        alpha = 1f - f
+                        scaleX = 1f - 0.06f * f
+                        scaleY = scaleX
+                    }
+                    .thenIf(sheetShowing) { Modifier.gesturesDisabled() },
+            first = { ColorOsHeader(viewModel, interactable, sliderSheets = true) },
         ) {
             Box(Modifier.element(Elements.QuickSettingsTiles)) {
                 GridAnchor()
@@ -460,6 +502,71 @@ private fun ContentScope.ColorOsQuickSettingsContent(
                 }
             }
         }
+       }
+        if (sheetShowing) {
+            Box(
+                Modifier.matchParentSize()
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                    ) {
+                        closeExpansions()
+                    }
+            )
+            CosSliderSheet(
+                sheet = shownSheet,
+                progress = { sheetProgress.value },
+                glass = sheetGlass,
+                modifier = Modifier.align(Alignment.TopCenter),
+            )
+        }
+      }
+    }
+}
+
+/** Where the COS sliders sit, so their sheet grows out of them. */
+private object CosSheetOrigin {
+    var bounds by mutableStateOf<Rect?>(null)
+}
+
+@Composable
+private fun CosSliderSheet(
+    sheet: PenguinSliderSheet,
+    progress: () -> Float,
+    glass: () -> Float,
+    modifier: Modifier = Modifier,
+) {
+    var bounds by remember { mutableStateOf<Rect?>(null) }
+    Box(
+        modifier
+            .fillMaxWidth()
+            .onGloballyPositioned { bounds = it.boundsInRoot() }
+            .graphicsLayer {
+                val f = progress()
+                val from = CosSheetOrigin.bounds
+                val to = bounds
+                alpha = (f * 1.6f).coerceIn(0f, 1f)
+                if (from != null && to != null && to.width > 0f && to.height > 0f) {
+                    transformOrigin =
+                        TransformOrigin(
+                            ((from.center.x - to.left) / to.width).coerceIn(0f, 1f),
+                            ((from.center.y - to.top) / to.height).coerceIn(0f, 1f),
+                        )
+                    val start = (from.width / to.width).coerceIn(0.2f, 1f)
+                    scaleX = start + (1f - start) * f
+                    scaleY = scaleX
+                } else {
+                    scaleX = 0.9f + 0.1f * f
+                    scaleY = scaleX
+                }
+            }
+            // Taps on the sheet stay on it rather than closing it.
+            .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
+        contentAlignment = Alignment.TopCenter,
+    ) {
+        CompositionLocalProvider(LocalGlassBlurAlpha provides glass) {
+            PenguinSliderSheetContent(sheet)
+        }
     }
 }
 
@@ -468,6 +575,7 @@ fun ContentScope.ColorOsHeader(
     viewModel: QuickSettingsContainerViewModel,
     interactable: Boolean = true,
     modifier: Modifier = Modifier,
+    sliderSheets: Boolean = false,
 ) {
     val showMedia =
         viewModel.showMedia && viewModel.hasMediaCards && isAlwaysComposedContentVisible()
@@ -494,20 +602,32 @@ fun ContentScope.ColorOsHeader(
             Element(key = Elements.BrightnessSlider, modifier = Modifier) {
                 Row(
                     modifier =
-                        Modifier.fillMaxWidth().thenIf(!interactable) {
-                            Modifier.gesturesDisabled()
-                        },
+                        Modifier.fillMaxWidth()
+                            .thenIf(sliderSheets) {
+                                Modifier.onGloballyPositioned {
+                                    CosSheetOrigin.bounds = it.boundsInRoot()
+                                }
+                            }
+                            .thenIf(!interactable) { Modifier.gesturesDisabled() },
                     horizontalArrangement = spacedBy(ColorOsGap, Alignment.CenterHorizontally),
                 ) {
                     BrightnessLayout(
                         enable = interactable,
                         verticalWidth = width,
                         sliderHeight = height,
+                        onLongPress =
+                            if (sliderSheets) {
+                                { PenguinSliderExpansion.sheet = PenguinSliderSheet.Brightness }
+                            } else null,
                     )
                     VolumeLayout(
                         enable = interactable,
                         verticalWidth = width,
                         sliderHeight = height,
+                        onLongPress =
+                            if (sliderSheets) {
+                                { PenguinSliderExpansion.sheet = PenguinSliderSheet.Volume }
+                            } else null,
                     )
                 }
             }
