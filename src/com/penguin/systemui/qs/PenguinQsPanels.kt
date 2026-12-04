@@ -36,6 +36,8 @@ import com.android.systemui.qs.ui.composable.ControlCentreTop
 import com.android.systemui.qs.ui.composable.LocalPenguinQsArrival
 import com.android.systemui.qs.ui.composable.LocalQsHostTransition
 import com.android.systemui.qs.ui.composable.PenguinMediaExpansion
+import com.android.systemui.qs.ui.composable.PenguinSliderExpansion
+import com.android.systemui.qs.ui.composable.PenguinSliderSheet
 import com.android.systemui.qs.ui.composable.StyledOverlayBody
 import com.android.systemui.qs.ui.composable.StyledOverlayEditor
 import com.android.systemui.qs.ui.composable.StyledOverlayHost
@@ -175,7 +177,10 @@ constructor(
         viewModel.panelStyle == QsPanelStyle.ColorOs
 
     override fun onScrimClicked(): Boolean {
-        val open = ConnectivityFolderExpansion.expanded || PenguinMediaExpansion.expanded
+        val open =
+            ConnectivityFolderExpansion.expanded ||
+                PenguinMediaExpansion.expanded ||
+                PenguinSliderExpansion.sheet != PenguinSliderSheet.None
         if (open) closeExpansions()
         return open
     }

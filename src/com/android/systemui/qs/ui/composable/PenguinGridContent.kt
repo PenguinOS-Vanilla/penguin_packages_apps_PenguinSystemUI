@@ -25,6 +25,7 @@ import android.os.Looper
 import android.provider.Settings
 import android.view.ContextThemeWrapper
 import androidx.compose.animation.animateContentSize
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
@@ -399,6 +400,8 @@ private fun ContentScope.PenguinGridPages(
         )
     }
     val sheetShowing = expanded || progress.value > 0.01f
+    // Back closes the open sheet, folder or media card, not the whole panel.
+    BackHandler(enabled = expanded) { closeExpansions() }
     var settled by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         delay(500)
