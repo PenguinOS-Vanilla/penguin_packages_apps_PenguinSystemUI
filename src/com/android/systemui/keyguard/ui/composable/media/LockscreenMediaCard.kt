@@ -61,8 +61,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp as lerpColor
 import androidx.compose.ui.input.pointer.pointerInput
@@ -356,18 +358,21 @@ private fun Header(card: MediaCardViewModel, f: Float, style: LockscreenMediaSty
 @Composable
 private fun StyleBackdrop(card: MediaCardViewModel, style: LockscreenMediaStyle, modifier: Modifier) {
     val accent = LocalCosSeekColor.current
-    val f = LockscreenMediaExpansion.fraction
     Box(modifier) {
         when (style) {
             LockscreenMediaStyle.ALBUM_ART -> {
+                // Read the expansion while drawing, so the card does not recompose every frame.
                 Artwork(
                     card.background,
-                    Modifier.matchParentSize()
-                        .graphicsLayer {
-                            scaleX = 1f + 0.3f * f
-                            scaleY = 1f + 0.3f * f
-                        }
-                        .blur((40f * f).dp),
+                    Modifier.matchParentSize().graphicsLayer {
+                        val f = LockscreenMediaExpansion.fraction
+                        scaleX = 1f + 0.3f * f
+                        scaleY = 1f + 0.3f * f
+                        val radius = 40.dp.toPx() * f
+                        clip = true
+                        renderEffect =
+                            if (radius > 0f) BlurEffect(radius, radius, TileMode.Clamp) else null
+                    },
                 )
                 Box(
                     Modifier.matchParentSize()

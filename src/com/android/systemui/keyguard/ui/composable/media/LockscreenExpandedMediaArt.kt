@@ -29,12 +29,12 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -142,8 +142,10 @@ fun LockscreenExpandedMediaArt(
             .collect { DepthSubject.get()?.setExpandedMediaArtVisible(it) }
     }
 
-    val latestAlpha by rememberUpdatedState(alpha)
-    LaunchedEffect(Unit) { snapshotFlow { latestAlpha() }.collect { state.lockscreenAlpha = it } }
+    DisposableEffect(alpha) {
+        state.lockscreenAlphaSource = alpha
+        onDispose { if (state.lockscreenAlphaSource === alpha) state.lockscreenAlphaSource = { 1f } }
+    }
 
     val context = LocalContext.current
     var tallArt by remember(state.track) { mutableStateOf<File?>(null) }

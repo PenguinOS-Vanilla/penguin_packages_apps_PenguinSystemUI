@@ -18,9 +18,12 @@ package com.android.systemui.keyguard.ui.composable.media
 
 import android.content.Context
 import android.view.View
+import android.view.ViewTreeObserver
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
@@ -41,21 +44,21 @@ internal fun WallpaperBlur(
     val cornerPx = with(density) { corner.toPx() }
     val radiusPx = with(density) { radius.roundToPx() }
     val host = remember { arrayOfNulls<BlurHost>(1) }
+    val latestAlpha by rememberUpdatedState(alpha)
     AndroidView(
-        factory = { context -> BlurHost(context).also { host[0] = it } },
+        factory = { context -> BlurHost(context) { latestAlpha() }.also { host[0] = it } },
         update = { it.configure(cornerPx, radiusPx) },
         modifier = modifier,
     )
-    LaunchedEffect(Unit) {
-        snapshotFlow { alpha().coerceIn(0f, 1f) }.collect { host[0]?.setBlurAlpha(it) }
-    }
+    // The alpha is applied before every frame; this only asks for a frame when nothing else does.
+    LaunchedEffect(Unit) { snapshotFlow { latestAlpha() }.collect { host[0]?.invalidate() } }
 }
 
-private class BlurHost(context: Context) : View(context) {
+private class BlurHost(context: Context, private val alpha: () -> Float) :
+    View(context), ViewTreeObserver.OnPreDrawListener {
     private var blur: BackgroundBlurDrawable? = null
     private var cornerPx = 0f
     private var radiusPx = 0
-    private var blurAlpha = 1f
 
     fun configure(corner: Float, radius: Int) {
         cornerPx = corner
@@ -64,9 +67,16 @@ private class BlurHost(context: Context) : View(context) {
         blur?.setBlurRadius(radius)
     }
 
-    fun setBlurAlpha(value: Float) {
-        blurAlpha = value
-        blur?.alpha = (255 * value).roundToInt()
+    /** Read the card's alpha on the frame being drawn. */
+    override fun onPreDraw(): Boolean {
+        applyAlpha()
+        return true
+    }
+
+    private fun applyAlpha() {
+        val blur = blur ?: return
+        val value = (255 * alpha().coerceIn(0f, 1f)).roundToInt()
+        if (blur.alpha != value) blur.alpha = value
     }
 
     override fun onAttachedToWindow() {
@@ -76,12 +86,14 @@ private class BlurHost(context: Context) : View(context) {
             root.createBackgroundBlurDrawable().apply {
                 setCornerRadius(cornerPx)
                 setBlurRadius(radiusPx)
-                alpha = (255 * blurAlpha).roundToInt()
             }
+        applyAlpha()
         background = blur
+        viewTreeObserver.addOnPreDrawListener(this)
     }
 
     override fun onDetachedFromWindow() {
+        viewTreeObserver.removeOnPreDrawListener(this)
         background = null
         blur = null
         super.onDetachedFromWindow()

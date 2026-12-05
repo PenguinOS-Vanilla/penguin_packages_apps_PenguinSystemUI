@@ -99,12 +99,19 @@ object LockscreenMediaExpansion {
 
     var track by mutableStateOf<Pair<String, String>?>(null)
 
-    var lockscreenAlpha by mutableStateOf(1f)
+    /** Where the lock screen and card alphas come from, read on the frame the blurs draw. */
+    var lockscreenAlphaSource by mutableStateOf<() -> Float>({ 1f })
+
+    val lockscreenAlpha: Float
+        get() = lockscreenAlphaSource()
 
     /** How far the shade or another overlay covers the lock screen, 0 to 1. */
     var overlayCover by mutableStateOf(0f)
 
-    var cardAlpha by mutableStateOf(1f)
+    var cardAlphaSource by mutableStateOf<() -> Float>({ 1f })
+
+    val cardAlpha: Float
+        get() = cardAlphaSource()
 
     var artSlotBounds by mutableStateOf(Rect.Zero)
 

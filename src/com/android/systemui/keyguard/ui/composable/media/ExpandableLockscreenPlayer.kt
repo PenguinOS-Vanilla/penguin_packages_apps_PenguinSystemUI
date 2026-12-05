@@ -135,9 +135,13 @@ constructor(iconsInteractor: NotificationIconsInteractor) : LockscreenPlayer {
         cardAlpha: () -> Float,
     ) {
         LockscreenExpandedMediaArt(alpha = alpha, covered = covered, unlocking = unlocking)
-        val latestCardAlpha by rememberUpdatedState(cardAlpha)
-        LaunchedEffect(Unit) {
-            snapshotFlow { latestCardAlpha() }.collect { LockscreenMediaExpansion.cardAlpha = it }
+        DisposableEffect(cardAlpha) {
+            LockscreenMediaExpansion.cardAlphaSource = cardAlpha
+            onDispose {
+                if (LockscreenMediaExpansion.cardAlphaSource === cardAlpha) {
+                    LockscreenMediaExpansion.cardAlphaSource = { 1f }
+                }
+            }
         }
         val latestCovered by rememberUpdatedState(covered)
         LaunchedEffect(Unit) {
