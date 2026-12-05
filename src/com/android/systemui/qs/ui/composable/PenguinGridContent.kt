@@ -177,22 +177,21 @@ fun ContentScope.PenguinQuickQuickSettings(
             LocalPenguinGridLoose provides model.loose,
             LocalPenguinExpandRequest provides onExpandRequest,
         ) {
+            val outerGlass = LocalGlassBlurAlpha.current
             ControlGrid(items, modifier = modifier.fillMaxWidth()) { item ->
+                val cardKey = penguinCardKey(item)
+                CompositionLocalProvider(
+                    LocalGlassBlurAlpha provides rememberCardGlass(outerGlass, cardKey)
+                ) {
                 GridItemContent(
                     viewModel = viewModel,
                     item = item,
                     mediaShown = mediaShown,
                     interactable = true,
                     listening = { listening },
-                    modifier =
-                        when (item.spec) {
-                            FOLDER_SPEC -> Modifier.element(Elements.ConnectivityFolder)
-                            MEDIA_SPEC -> Modifier.element(PenguinMediaElement)
-                            PenguinGrid.BRIGHTNESS_SPEC -> Modifier.element(SharedSliderKey.Brightness)
-                            PenguinGrid.VOLUME_SPEC -> Modifier.element(SharedSliderKey.Volume)
-                            else -> Modifier
-                        },
+                    modifier = if (cardKey != null) Modifier.element(cardKey) else Modifier,
                 )
+                }
             }
         }
     }
@@ -510,25 +509,11 @@ private fun ContentScope.PenguinGridPages(
                 minHeight = pageHeight,
             ) { item ->
                 val inQqs = page == 0 && item.bottom <= QQS_ROWS
-                val cardKey =
-                    when {
-                        page != 0 -> null
-                        item.spec == FOLDER_SPEC -> Elements.ConnectivityFolder
-                        item.spec == MEDIA_SPEC -> PenguinMediaElement
-                        item.spec == PenguinGrid.BRIGHTNESS_SPEC -> SharedSliderKey.Brightness
-                        item.spec == PenguinGrid.VOLUME_SPEC -> SharedSliderKey.Volume
-                        else -> null
-                    }
+                val cardKey = if (page == 0) penguinCardKey(item) else null
                 val baseGlass = if (combined && !inQqs) arrivingGlass else gridBlurAlpha
-                // A card that fades instead of moving with the transition (into an open sheet)
-                // stops drawing at alpha 0; its glass must fade with it, or its blur stays behind
-                // as an empty outline.
-                val cardGlass =
-                    remember(baseGlass, cardKey) {
-                        if (cardKey == null) baseGlass
-                        else { { baseGlass() * (cardKey.currentAlpha() ?: 1f) } }
-                    }
-                CompositionLocalProvider(LocalGlassBlurAlpha provides cardGlass) {
+                CompositionLocalProvider(
+                    LocalGlassBlurAlpha provides rememberCardGlass(baseGlass, cardKey)
+                ) {
                 GridItemContent(
                     viewModel = viewModel,
                     item = item,
@@ -675,6 +660,23 @@ internal fun PenguinGridTheme(content: @Composable () -> Unit) {
         PlatformTheme(isDarkTheme = true, content = content)
     }
 }
+
+/** The element a grid card shares with the other shade content, if any. */
+private fun penguinCardKey(item: PenguinGrid.Item): ElementKey? =
+    when (item.spec) {
+        FOLDER_SPEC -> Elements.ConnectivityFolder
+        MEDIA_SPEC -> PenguinMediaElement
+        PenguinGrid.BRIGHTNESS_SPEC -> SharedSliderKey.Brightness
+        PenguinGrid.VOLUME_SPEC -> SharedSliderKey.Volume
+        else -> null
+    }
+
+/** Fades the card's glass with it, or the glass stays as an empty outline. */
+@Composable
+private fun ContentScope.rememberCardGlass(base: () -> Float, key: ElementKey?): () -> Float =
+    remember(base, key) {
+        if (key == null) base else { { base() * (key.currentAlpha() ?: 1f) } }
+    }
 
 /** Whether the connectivity folder, the media player or a slider sheet is open over the grid. */
 internal fun penguinExpansionOpen(): Boolean =
