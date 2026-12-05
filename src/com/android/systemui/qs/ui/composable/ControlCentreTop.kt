@@ -100,8 +100,13 @@ fun ContentScope.ControlCentreTop(
                 }
             } else {
                 GlassButton(Icons.Rounded.Add) { editButton.onButtonClick() }
-                GlassButton(Icons.Rounded.PowerSettingsNew) {
-                    toolbarViewModel.powerButtonViewModel.onClick(it)
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    toolbarViewModel.settingsButtonViewModel?.let { settings ->
+                        GlassButton(Icons.Rounded.Settings) { settings.onClick(it) }
+                    }
+                    GlassButton(Icons.Rounded.PowerSettingsNew) {
+                        toolbarViewModel.powerButtonViewModel.onClick(it)
+                    }
                 }
             }
         }
