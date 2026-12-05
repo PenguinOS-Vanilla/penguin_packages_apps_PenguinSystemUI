@@ -670,6 +670,12 @@ internal fun PenguinGridTheme(content: @Composable () -> Unit) {
     }
 }
 
+/** Whether the connectivity folder, the media player or a slider sheet is open over the grid. */
+internal fun penguinExpansionOpen(): Boolean =
+    ConnectivityFolderExpansion.expanded ||
+        PenguinMediaExpansion.expanded ||
+        PenguinSliderExpansion.sheet != PenguinSliderSheet.None
+
 internal fun closeExpansions() {
     ConnectivityFolderExpansion.expanded = false
     PenguinMediaExpansion.expanded = false

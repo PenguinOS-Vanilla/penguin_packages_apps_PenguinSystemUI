@@ -24,7 +24,10 @@ import com.android.systemui.notifications.ui.composable.NotificationsShade
 import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenElementKeys
 import com.android.systemui.qs.shared.ui.QuickSettings.Elements
 import com.android.systemui.qs.shared.ui.QuickSettings.SHARED_TILE_PICKER_THRESHOLD
+import com.android.systemui.qs.shared.ui.slider.SharedSliderKey
+import com.android.systemui.qs.ui.composable.PenguinMediaElement
 import com.android.systemui.qs.ui.composable.QuickSettingsShade
+import com.android.systemui.qs.ui.composable.penguinExpansionOpen
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.Scenes
 import com.android.systemui.shade.ui.composable.OverlayShade
@@ -118,6 +121,10 @@ fun TransitionBuilder.styledShadeToQuickSettingsTransition(
     sharedElement(Elements.TileElementMatcher, enabled = animateQsTilesAsShared())
 
     if (defaultQsStyle) fractionRange(end = 0.5f) { fade(StyledQqsTileElementMatcher) }
+    // Grid cards on a later page are not composed, so fade them instead of popping in.
+    fractionRange(end = 0.5f) { fade(PenguinShadeCardMatcher) }
+    // Opened straight into a sheet, the grid's cards fade with the shade.
+    sharedElement(PenguinCardMatcher, enabled = !penguinExpansionOpen())
     anchoredTranslate(StyledQqsTileElementMatcher, Elements.GridAnchor)
     fade(MediaCarousel)
 
@@ -167,6 +174,26 @@ fun TransitionBuilder.styledQuickSettingsToShadeTransition(
 }
 
 private val ShadeToQsDuration = 500.milliseconds
+
+private val PenguinShadeCards =
+    setOf(
+        Elements.ConnectivityFolder,
+        PenguinMediaElement,
+        SharedSliderKey.Brightness,
+        SharedSliderKey.Volume,
+    )
+
+private val PenguinCardMatcher =
+    object : ElementMatcher {
+        override fun matches(key: ElementKey, content: ContentKey): Boolean =
+            key in PenguinShadeCards
+    }
+
+private val PenguinShadeCardMatcher =
+    object : ElementMatcher {
+        override fun matches(key: ElementKey, content: ContentKey): Boolean =
+            content == Scenes.Shade && key in PenguinShadeCards
+    }
 
 private val StyledQqsTileElementMatcher =
     object : ElementMatcher {
