@@ -48,6 +48,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.compositionLocalOf
+import androidx.lifecycle.compose.currentStateAsState
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -205,27 +208,39 @@ private fun readSpecs(
     return parsed.ifEmpty { fallback }
 }
 
-private fun current(resolver: ContentResolver): Pair<List<String>, List<String>> =
+private fun readUsage(resolver: ContentResolver) =
+    parseUsage(Settings.Secure.getString(resolver, SETTING_QS_FOLDER_USAGE))
+
+private fun current(
+    resolver: ContentResolver,
+    usage: Map<String, Int> = readUsage(resolver),
+): Pair<List<String>, List<String>> =
     promoteByUsage(
         readSpecs(resolver, SETTING_QS_FOLDER_LARGE, ConnectivityFolderSpecs.Large),
         readSpecs(resolver, SETTING_QS_FOLDER_SMALL, ConnectivityFolderSpecs.Small),
-        parseUsage(Settings.Secure.getString(resolver, SETTING_QS_FOLDER_USAGE)),
+        usage,
     )
 
 @Composable
 private fun folderSpecs(): Pair<List<String>, List<String>> {
     val resolver = LocalContext.current.contentResolver
+    // Usage is read once per showing: re-sorting on every tap moved the tiles under the finger.
+    // The new counts apply the next time the panel is shown.
+    val shown =
+        LocalLifecycleOwner.current.lifecycle.currentStateAsState().value
+            .isAtLeast(Lifecycle.State.STARTED)
+    val usage = remember(resolver, shown) { readUsage(resolver) }
     var specs by remember {
-        mutableStateOf(current(resolver))
+        mutableStateOf(current(resolver, usage))
     }
     DisposableEffect(resolver) {
         val observer =
             object : ContentObserver(Handler(Looper.getMainLooper())) {
                 override fun onChange(selfChange: Boolean) {
-                    specs = current(resolver)
+                    specs = current(resolver, usage)
                 }
             }
-        listOf(SETTING_QS_FOLDER_LARGE, SETTING_QS_FOLDER_SMALL, SETTING_QS_FOLDER_USAGE).forEach {
+        listOf(SETTING_QS_FOLDER_LARGE, SETTING_QS_FOLDER_SMALL).forEach {
             resolver.registerContentObserver(Settings.Secure.getUriFor(it), false, observer)
         }
         onDispose { resolver.unregisterContentObserver(observer) }
