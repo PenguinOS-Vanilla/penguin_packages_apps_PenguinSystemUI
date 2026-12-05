@@ -528,11 +528,15 @@ private fun ContentScope.ColorOsQuickSettingsContent(
                 if (!showingMedia) {
                     PenguinSliderSheetContent(shownSheet)
                 } else if (viewModel.showMedia && viewModel.hasMediaCards) {
-                    PenguinMediaCard(
-                        viewModelFactory = viewModel.mediaViewModelFactory,
-                        behavior = QuickSettingsContainerViewModel.mediaUiBehavior,
-                        expanded = true,
-                    )
+                    // The player is drawn for the dark glass of the Penguin panel; the light COS
+                    // theme left its text grey on grey.
+                    PenguinGridTheme {
+                        PenguinMediaCard(
+                            viewModelFactory = viewModel.mediaViewModelFactory,
+                            behavior = QuickSettingsContainerViewModel.mediaUiBehavior,
+                            expanded = true,
+                        )
+                    }
                 }
             }
         }
