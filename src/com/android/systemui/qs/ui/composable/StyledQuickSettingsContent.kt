@@ -443,8 +443,10 @@ private fun ContentScope.ColorOsQuickSettingsContent(
                 shownProgress = { minOf(host.shownProgress(), own.shownProgress()) },
             )
         }
-    // Like the Penguin panel, a long press on a slider opens it large with its options.
-    val sheetOpen = PenguinSliderExpansion.sheet != PenguinSliderSheet.None
+    // Like the Penguin panel, a long press on a slider opens it large with its options, and a
+    // tap on the media card opens the full player.
+    val sheetOpen =
+        PenguinSliderExpansion.sheet != PenguinSliderSheet.None || PenguinMediaExpansion.expanded
     val sheetProgress = remember { Animatable(0f) }
     LaunchedEffect(sheetOpen) {
         sheetProgress.animateTo(
@@ -454,7 +456,11 @@ private fun ContentScope.ColorOsQuickSettingsContent(
     }
     // The sheet keeps its content while it shrinks away after closing.
     var shownSheet by remember { mutableStateOf(PenguinSliderExpansion.sheet) }
-    if (sheetOpen) shownSheet = PenguinSliderExpansion.sheet
+    var showingMedia by remember { mutableStateOf(PenguinMediaExpansion.expanded) }
+    if (sheetOpen) {
+        showingMedia = PenguinMediaExpansion.expanded
+        shownSheet = if (showingMedia) PenguinSliderSheet.None else PenguinSliderExpansion.sheet
+    }
     val sheetShowing = sheetOpen || sheetProgress.value > 0.01f
     BackHandler(enabled = sheetOpen) { closeExpansions() }
     LaunchedEffect(transition) {
@@ -513,12 +519,22 @@ private fun ContentScope.ColorOsQuickSettingsContent(
                         closeExpansions()
                     }
             )
-            CosSliderSheet(
-                sheet = shownSheet,
+            CosSheet(
+                origin = if (showingMedia) CosMediaOrigin.bounds else CosSheetOrigin.bounds,
                 progress = { sheetProgress.value },
                 glass = sheetGlass,
                 modifier = Modifier.align(Alignment.TopCenter),
-            )
+            ) {
+                if (!showingMedia) {
+                    PenguinSliderSheetContent(shownSheet)
+                } else if (viewModel.showMedia && viewModel.hasMediaCards) {
+                    PenguinMediaCard(
+                        viewModelFactory = viewModel.mediaViewModelFactory,
+                        behavior = QuickSettingsContainerViewModel.mediaUiBehavior,
+                        expanded = true,
+                    )
+                }
+            }
         }
       }
     }
@@ -529,12 +545,18 @@ private object CosSheetOrigin {
     var bounds by mutableStateOf<Rect?>(null)
 }
 
+/** Where the COS media card sits, so the full player grows out of it. */
+private object CosMediaOrigin {
+    var bounds by mutableStateOf<Rect?>(null)
+}
+
 @Composable
-private fun CosSliderSheet(
-    sheet: PenguinSliderSheet,
+private fun CosSheet(
+    origin: Rect?,
     progress: () -> Float,
     glass: () -> Float,
     modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
 ) {
     var bounds by remember { mutableStateOf<Rect?>(null) }
     Box(
@@ -543,7 +565,7 @@ private fun CosSliderSheet(
             .onGloballyPositioned { bounds = it.boundsInRoot() }
             .graphicsLayer {
                 val f = progress()
-                val from = CosSheetOrigin.bounds
+                val from = origin
                 val to = bounds
                 alpha = (f * 1.6f).coerceIn(0f, 1f)
                 if (from != null && to != null && to.width > 0f && to.height > 0f) {
@@ -564,9 +586,7 @@ private fun CosSliderSheet(
             .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) {},
         contentAlignment = Alignment.TopCenter,
     ) {
-        CompositionLocalProvider(LocalGlassBlurAlpha provides glass) {
-            PenguinSliderSheetContent(sheet)
-        }
+        CompositionLocalProvider(LocalGlassBlurAlpha provides glass, content = content)
     }
 }
 
@@ -584,13 +604,25 @@ fun ContentScope.ColorOsHeader(
         media =
             if (showMedia) {
                 { height ->
-                    Element(key = Media.Elements.MediaCarousel, modifier = Modifier) {
+                    Element(
+                        key = Media.Elements.MediaCarousel,
+                        modifier =
+                            Modifier.thenIf(sliderSheets) {
+                                Modifier.onGloballyPositioned {
+                                    CosMediaOrigin.bounds = it.boundsInRoot()
+                                }
+                            },
+                    ) {
                         ColorOsMediaFrame {
                             PenguinMediaCard(
                                 viewModelFactory = viewModel.mediaViewModelFactory,
                                 behavior = QuickSettingsContainerViewModel.mediaUiBehavior,
                                 square = true,
                                 height = height,
+                                onExpand =
+                                    if (sliderSheets) {
+                                        { PenguinMediaExpansion.expanded = true }
+                                    } else null,
                             )
                         }
                     }
