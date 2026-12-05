@@ -426,7 +426,8 @@ fun VolumeLayout(
                     Box(
                         Modifier.fillMaxSize().thenIf(interactive) {
                             Modifier.sliderGestures(
-                                scope, onValueChanged, onValueChangeFinished, toggleMute,
+                                scope, onValueChanged, onValueChangeFinished,
+                                onLongPress ?: toggleMute, toggleMute,
                             )
                         }
                     )
@@ -614,7 +615,7 @@ fun BrightnessLayout(
                         Modifier.fillMaxSize().thenIf(interactive) {
                             Modifier.sliderGestures(
                                 scope, onValueChanged, onValueChangeFinished,
-                                toggleBrightnessMode,
+                                onLongPress ?: toggleBrightnessMode, toggleBrightnessMode,
                             )
                         }
                     )
