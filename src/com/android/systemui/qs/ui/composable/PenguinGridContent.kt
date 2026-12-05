@@ -300,7 +300,21 @@ private fun fittingRows(): Int? {
 internal fun wideControlCentre(): Boolean =
     LocalQsWide.current ||
         LocalPenguinGridFlavor.current == PenguinGrid.Flavor.ControlCentre &&
-            LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+            LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE &&
+            !largeScreenControlCentre()
+
+/** Large screens show the panel as a four-column card in the corner. */
+@Composable
+internal fun largeScreenControlCentre(): Boolean =
+    LocalConfiguration.current.smallestScreenWidthDp >= 600
+
+/** Width of the compact large-screen panel: four tile columns and the grid margins. */
+@Composable
+internal fun compactPanelWidth(): Dp {
+    val cell = dimensionResource(id = R.dimen.common_tile_default_tile_height)
+    val columns = PenguinGrid.COLUMNS
+    return cell * columns + PenguinGridGap * (columns - 1) + PenguinGridMargin * 2
+}
 
 @Composable
 internal fun wideGridWidth(): Dp {

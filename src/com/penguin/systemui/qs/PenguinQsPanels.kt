@@ -44,7 +44,9 @@ import com.android.systemui.qs.ui.composable.StyledOverlayHost
 import com.android.systemui.qs.ui.composable.StyledQuickSettingsContent
 import com.android.systemui.qs.ui.composable.closeExpansions
 import com.android.systemui.qs.ui.composable.controlCentreTopShown
+import com.android.systemui.qs.ui.composable.compactPanelWidth
 import com.android.systemui.qs.ui.composable.controlCentreWide
+import com.android.systemui.qs.ui.composable.largeScreenControlCentre
 import com.android.systemui.qs.ui.composable.qsHostTransition
 import com.android.systemui.qs.ui.viewmodel.QuickSettingsContainerViewModel
 import com.android.systemui.shade.domain.interactor.ShadeAnimationInteractor
@@ -158,6 +160,14 @@ constructor(
     @Composable
     override fun wideOverlay(viewModel: QuickSettingsContainerViewModel): Boolean =
         controlCentreWide(viewModel)
+
+    @Composable
+    override fun overlayPanelWidth(viewModel: QuickSettingsContainerViewModel): Dp? =
+        if (viewModel.panelStyle == QsPanelStyle.Penguin && largeScreenControlCentre()) {
+            compactPanelWidth()
+        } else {
+            null
+        }
 
     @Composable
     override fun stockOverlay(viewModel: QuickSettingsContainerViewModel): Boolean =
