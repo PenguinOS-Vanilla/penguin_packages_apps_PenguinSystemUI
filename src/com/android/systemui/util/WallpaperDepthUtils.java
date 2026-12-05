@@ -1,5 +1,7 @@
 /*
  * Copyright (C) 2023-2024 The risingOS Android Project
+ * Copyright (C) 2026 MistOS
+ * Copyright (C) 2026 The PenguinOS Project
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
  * you may not use this file except in compliance with the License.
@@ -15,37 +17,57 @@
  */
 package com.android.systemui.util;
 
-import static com.android.systemui.statusbar.StatusBarState.KEYGUARD;
-
+import android.app.WallpaperManager;
+import android.content.BroadcastReceiver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.res.Configuration;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.Color;
+import android.graphics.Canvas;
+import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
-import android.graphics.drawable.LayerDrawable;
-import android.graphics.Rect;
-import android.net.Uri;
 import android.os.AsyncTask;
-import android.provider.Settings;
+import android.os.Handler;
+import android.os.HandlerExecutor;
+import android.os.Looper;
+import android.os.ParcelFileDescriptor;
+import android.os.RemoteException;
+import android.os.UserHandle;
 import android.util.DisplayMetrics;
-import android.util.MathUtils;
 import android.util.Log;
+import android.util.MathUtils;
+import android.view.IWallpaperZoomListener;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.view.WindowManagerGlobal;
 import android.widget.FrameLayout;
 
 import com.android.systemui.Dependency;
+import com.android.systemui.broadcast.BroadcastDispatcher;
 import com.android.systemui.media.MediaViewController;
 import com.android.systemui.penguin.DepthSubject;
+import com.android.systemui.settings.UserTracker;
 import com.android.systemui.statusbar.phone.ScrimController;
 import com.android.systemui.statusbar.phone.ScrimState;
 import com.android.systemui.tuner.TunerService;
 
 import dagger.Lazy;
 
+import java.io.File;
+import java.util.Objects;
+
+/**
+ * Lock screen depth wallpaper: the cut-out subject is drawn above the clock, over a copy of the
+ * lock wallpaper drawn with the same transform, so both layers always line up. Both layers follow
+ * the system wallpaper zoom, and the subject is dropped as soon as the wallpaper it was cut from
+ * changes.
+ */
 public class WallpaperDepthUtils implements DepthSubject {
 
     private static final String TAG = "DepthWallpaper";
@@ -65,47 +87,74 @@ public class WallpaperDepthUtils implements DepthSubject {
     private static final int DEFAULT_BOTTOM_INSET_DP = 180;
 
     private static WallpaperDepthUtils instance;
-    private FrameLayout mLockScreenSubject;
+    private final FrameLayout mLockScreenBackground;
+    private final FrameLayout mLockScreenSubject;
 
     private final Context mContext;
     private final Lazy<ScrimController> mScrimControllerLazy;
     private final TunerService mTunerService;
+    private final BroadcastDispatcher mBroadcastDispatcher;
+    private final UserTracker mUserTracker;
+    private final Handler mMainHandler = new Handler(Looper.getMainLooper());
+    private final FloatingDepthMotion mFloatingMotion;
+    private boolean mTunableRegistered;
+
+    private IWallpaperZoomListener mWallpaperZoomListener;
+    private int mWallpaperZoomDisplayId;
+    private boolean mHasWallpaperZoom;
+    private float mWallpaperZoomScale = 1f;
+    private float mWallpaperZoomPivotX = Float.NaN;
+    private float mWallpaperZoomPivotY = Float.NaN;
+    private final int[] mParentLocation = new int[2];
 
     private boolean mDWallpaperEnabled;
     private int mDWallOpacity = 255;
     private String mWallpaperSubjectPath;
+    private int mSubjectWallpaperId;
+    private int mSubjectUserId;
     private boolean mDozing;
     private boolean mBouncerShowing;
     private boolean mGlanceableHubShowing;
-    private boolean mWallpaperLoaded = false;
-    private String mPreviousWallpaperPath;
-    private Bitmap mWallpaperBitmap;
-    private int mOffsetX;
-    private int mOffsetY;
     private boolean mUnlocking;
     private boolean mOnLockscreenScene = true;
+    private boolean mExpandedMediaArtVisible;
     private boolean mFloating;
-    private FloatingDepthMotion mFloatingMotion;
+    private boolean mWallpaperLoaded;
+    private Rect mLoadedBounds;
+    private String mLoadedSubjectPath;
+    private LoadWallpaperTask mLoadWallpaperTask;
+    private int mOffsetX;
+    private int mOffsetY;
 
     private int mBottomFadeDp = DEFAULT_BOTTOM_FADE_DP;
     private int mFadeCurvePercent = DEFAULT_FADE_CURVE_PERCENT;
     private int mBottomInsetDp = DEFAULT_BOTTOM_INSET_DP;
 
+    private volatile Rect mMediaCardBounds;
+
     private WallpaperDepthUtils(Context context, Lazy<ScrimController> scrimControllerLazy) {
         mContext = context.getApplicationContext();
         mScrimControllerLazy = scrimControllerLazy;
         mTunerService = Dependency.get(TunerService.class);
+        mBroadcastDispatcher = Dependency.get(BroadcastDispatcher.class);
+        mUserTracker = Dependency.get(UserTracker.class);
         mFloatingMotion = new FloatingDepthMotion(mContext);
-        mTunerService.addTunable(mTunable, WALLPAPER_DEPTH_KEY, 
-            WALLPAPER_DEPTH_ENABLED_KEY, WALLPAPER_DEPTH_OPACITY_KEY, 
-            WALLPAPER_DEPTH_OFFSET_X_KEY, WALLPAPER_DEPTH_OFFSET_Y_KEY,
-            WALLPAPER_DEPTH_BOTTOM_FADE_KEY, WALLPAPER_DEPTH_FADE_CURVE_KEY,
-            WALLPAPER_DEPTH_BOTTOM_INSET_KEY, WALLPAPER_DEPTH_FLOATING_KEY);
+
+        mLockScreenBackground = new FrameLayout(mContext) {
+            @Override
+            protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+                super.onLayout(changed, left, top, right, bottom);
+                applyWallpaperZoom();
+            }
+        };
+        mLockScreenBackground.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
+        setNonInteractive(mLockScreenBackground);
+
         mLockScreenSubject = new FrameLayout(mContext) {
             private final int[] mLoc = new int[2];
 
             @Override
-            public void draw(android.graphics.Canvas canvas) {
+            public void draw(Canvas canvas) {
                 final Rect card = mMediaCardBounds;
                 if (card == null) {
                     super.draw(canvas);
@@ -122,49 +171,154 @@ public class WallpaperDepthUtils implements DepthSubject {
             }
 
             @Override
+            protected void onAttachedToWindow() {
+                super.onAttachedToWindow();
+                registerTunable();
+                updateWallpaperZoomListener();
+            }
+
+            @Override
+            protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
+                super.onLayout(changed, left, top, right, bottom);
+                attachBackgroundLayer();
+                applyWallpaperZoom();
+            }
+
+            @Override
+            protected void onConfigurationChanged(Configuration configuration) {
+                super.onConfigurationChanged(configuration);
+                mMainHandler.post(() -> {
+                    if (!mTunableRegistered) return;
+                    Rect bounds = getDepthWallpaperBounds();
+                    if (mWallpaperLoaded && mLoadedBounds != null
+                            && !bounds.equals(mLoadedBounds)) {
+                        updateDepthWallpaper(true);
+                    } else if (mLoadWallpaperTask != null
+                            && !bounds.equals(mLoadWallpaperTask.mDisplayBounds)) {
+                        updateDepthWallpaper(true);
+                    } else {
+                        updateDepthWallpaperVisibility();
+                    }
+                });
+            }
+
+            @Override
             protected void onDetachedFromWindow() {
                 super.onDetachedFromWindow();
+                if (mLockScreenBackground.getParent() instanceof ViewGroup parent) {
+                    parent.removeView(mLockScreenBackground);
+                }
                 WallpaperDepthUtils.this.onDetachedFromWindow();
             }
         };
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(-1, -1);
-        mLockScreenSubject.setLayoutParams(lp);
+        mLockScreenSubject.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
         // Make view non-interactive so touches pass through to notifications
-        mLockScreenSubject.setClickable(false);
-        mLockScreenSubject.setFocusable(false);
-        mLockScreenSubject.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        setNonInteractive(mLockScreenSubject);
+        registerTunable();
     }
 
-    public static WallpaperDepthUtils getInstance(Context context, Lazy<ScrimController> scrimControllerLazy) {
+    private static void setNonInteractive(View view) {
+        view.setClickable(false);
+        view.setFocusable(false);
+        view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        view.setVisibility(View.GONE);
+    }
+
+    public static WallpaperDepthUtils getInstance(Context context,
+            Lazy<ScrimController> scrimControllerLazy) {
         if (instance == null) {
             instance = new WallpaperDepthUtils(context, scrimControllerLazy);
             DepthSubject.Companion.setInstance(instance);
         }
         return instance;
     }
+
     public static WallpaperDepthUtils get() {
         return instance;
     }
 
-    private static boolean sExpandedMediaArtVisible;
+    /** The copy of the wallpaper sits under everything else in the window. */
+    private void attachBackgroundLayer() {
+        if (mLockScreenSubject.getParent() instanceof ViewGroup parent
+                && mLockScreenBackground.getParent() == null) {
+            parent.addView(mLockScreenBackground, 0);
+        }
+    }
 
-    private volatile Rect mMediaCardBounds;
+    private void registerTunable() {
+        if (mTunableRegistered) return;
+        mTunableRegistered = true;
+        mBroadcastDispatcher.registerReceiver(mWallpaperChangedReceiver,
+                new IntentFilter(Intent.ACTION_WALLPAPER_CHANGED),
+                new HandlerExecutor(mMainHandler), UserHandle.ALL);
+        clearDepthWallpaperIfChanged();
+        mTunerService.addTunable(mTunable, WALLPAPER_DEPTH_KEY,
+                WALLPAPER_DEPTH_ENABLED_KEY, WALLPAPER_DEPTH_OPACITY_KEY,
+                WALLPAPER_DEPTH_OFFSET_X_KEY, WALLPAPER_DEPTH_OFFSET_Y_KEY,
+                WALLPAPER_DEPTH_BOTTOM_FADE_KEY, WALLPAPER_DEPTH_FADE_CURVE_KEY,
+                WALLPAPER_DEPTH_BOTTOM_INSET_KEY, WALLPAPER_DEPTH_FLOATING_KEY);
+    }
+
+    private int getLockWallpaperId(int userId) {
+        WallpaperManager wm = WallpaperManager.getInstance(mContext);
+        int lockId = wm.getWallpaperIdForUser(WallpaperManager.FLAG_LOCK, userId);
+        return lockId > 0 ? lockId
+                : wm.getWallpaperIdForUser(WallpaperManager.FLAG_SYSTEM, userId);
+    }
+
+    private final BroadcastReceiver mWallpaperChangedReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            if (mTunableRegistered && Intent.ACTION_WALLPAPER_CHANGED.equals(intent.getAction())) {
+                clearDepthWallpaperIfChanged();
+            }
+        }
+    };
+
+    /**
+     * Drops the subject when it was cut from another user's wallpaper or from a lock wallpaper
+     * that has since been replaced, so a stale subject never floats over a new wallpaper.
+     */
+    private void clearDepthWallpaperIfChanged() {
+        if (mWallpaperSubjectPath == null) {
+            return;
+        }
+        if (mSubjectUserId != mUserTracker.getUserId()) {
+            mWallpaperSubjectPath = null;
+            clearDepthWallpaper();
+            updateWallpaperZoomListener();
+            return;
+        }
+        if (mSubjectWallpaperId == getLockWallpaperId(mSubjectUserId)) {
+            return;
+        }
+        String currentSubjectPath = mTunerService.getValue(WALLPAPER_DEPTH_KEY);
+        if (currentSubjectPath != null && !currentSubjectPath.equals(mWallpaperSubjectPath)) {
+            mTunable.onTuningChanged(WALLPAPER_DEPTH_KEY, currentSubjectPath);
+            return;
+        }
+        mWallpaperSubjectPath = null;
+        clearDepthWallpaper();
+        updateWallpaperZoomListener();
+        mTunerService.setValue(WALLPAPER_DEPTH_KEY, (String) null);
+    }
 
     @Override
     public void setMediaCardBounds(Rect bounds) {
         final Rect old = mMediaCardBounds;
         if (old == null ? bounds == null : old.equals(bounds)) return;
         mMediaCardBounds = bounds == null ? null : new Rect(bounds);
-        if (mLockScreenSubject != null) mLockScreenSubject.postInvalidateOnAnimation();
+        mLockScreenSubject.postInvalidateOnAnimation();
     }
 
     @Override
     public void setExpandedMediaArtVisible(boolean visible) {
-        if (sExpandedMediaArtVisible == visible) return;
-        sExpandedMediaArtVisible = visible;
+        if (mExpandedMediaArtVisible == visible) return;
+        mExpandedMediaArtVisible = visible;
         updateDepthWallpaperVisibility();
     }
 
+    @Override
     public void setLockscreenScene(boolean onLockscreen) {
         if (mOnLockscreenScene == onLockscreen) return;
         mOnLockscreenScene = onLockscreen;
@@ -176,37 +330,44 @@ public class WallpaperDepthUtils implements DepthSubject {
     }
 
     public void onUnlockStarted() {
+        if (mUnlocking) return;
         mUnlocking = true;
         hideDepthWallpaperImmediate();
     }
 
     public void onUnlockCancelled() {
+        if (!mUnlocking) return;
         mUnlocking = false;
+        runOnMain(() -> {
+            mLockScreenSubject.animate().cancel();
+            mLockScreenSubject.setAlpha(1f);
+            mLockScreenBackground.animate().cancel();
+            mLockScreenBackground.setAlpha(1f);
+        });
         updateDepthWallpaperVisibility();
     }
 
     public void onUnlockCompleted() {
         mUnlocking = false;
     }
-    
+
+    @Override
     public void onDozingChanged(boolean dozing) {
+        if (mDozing == dozing) return;
         mDozing = dozing;
         if (mDozing) {
-            hideDepthWallpaperImmediate();
+            hideDepthWallpaper();
         } else {
-            updateDepthWallpaper(true);
             updateDepthWallpaperVisibility();
-            if (mLockScreenSubject != null) {
-                mLockScreenSubject.postDelayed(this::updateDepthWallpaperVisibility, 200);
-                mLockScreenSubject.postDelayed(this::updateDepthWallpaperVisibility, 500);
-            }
+            // The scrim reaches KEYGUARD a little after the doze ends
+            mLockScreenSubject.postDelayed(this::updateDepthWallpaperVisibility, 200);
+            mLockScreenSubject.postDelayed(this::updateDepthWallpaperVisibility, 500);
         }
     }
 
+    @Override
     public void onBouncerShowingChanged(boolean showing) {
-        if (mBouncerShowing == showing) {
-            return;
-        }
+        if (mBouncerShowing == showing) return;
         mBouncerShowing = showing;
         if (mBouncerShowing) {
             hideDepthWallpaperImmediate();
@@ -215,10 +376,9 @@ public class WallpaperDepthUtils implements DepthSubject {
         }
     }
 
+    @Override
     public void onGlanceableHubShowingChanged(boolean showing) {
-        if (mGlanceableHubShowing == showing) {
-            return;
-        }
+        if (mGlanceableHubShowing == showing) return;
         mGlanceableHubShowing = showing;
         if (mGlanceableHubShowing) {
             hideDepthWallpaperImmediate();
@@ -233,18 +393,22 @@ public class WallpaperDepthUtils implements DepthSubject {
             switch (key) {
                 case WALLPAPER_DEPTH_ENABLED_KEY:
                     mDWallpaperEnabled = TunerService.parseIntegerSwitch(newValue, false);
+                    updateWallpaperZoomListener();
                     updateDepthWallpaper(true);
-                    updateDepthWallpaperVisibility();
                     break;
                 case WALLPAPER_DEPTH_KEY:
-                    mPreviousWallpaperPath = mWallpaperSubjectPath;
                     mWallpaperSubjectPath = newValue;
+                    mSubjectUserId = mUserTracker.getUserId();
+                    mSubjectWallpaperId = getLockWallpaperId(mSubjectUserId);
+                    updateWallpaperZoomListener();
                     updateDepthWallpaper(true);
                     break;
                 case WALLPAPER_DEPTH_OPACITY_KEY:
                     int opacity = TunerService.parseInteger(newValue, 100);
                     mDWallOpacity = Math.round(opacity * 2.55f);
-                    updateDepthWallpaper(true);
+                    if (mLockScreenSubject.getBackground() != null) {
+                        mLockScreenSubject.getBackground().setAlpha(mDWallOpacity);
+                    }
                     break;
                 case WALLPAPER_DEPTH_OFFSET_X_KEY:
                     mOffsetX = TunerService.parseInteger(newValue, 0);
@@ -259,50 +423,46 @@ public class WallpaperDepthUtils implements DepthSubject {
                     applyBottomFade();
                     break;
                 case WALLPAPER_DEPTH_FADE_CURVE_KEY:
-                    mFadeCurvePercent = TunerService.parseInteger(newValue, DEFAULT_FADE_CURVE_PERCENT);
+                    mFadeCurvePercent = TunerService.parseInteger(
+                            newValue, DEFAULT_FADE_CURVE_PERCENT);
                     applyFadeCurve();
-                    break;
-                case WALLPAPER_DEPTH_FLOATING_KEY:
-                    mFloating = TunerService.parseIntegerSwitch(newValue, false);
-                    updateDepthWallpaperVisibility();
                     break;
                 case WALLPAPER_DEPTH_BOTTOM_INSET_KEY:
                     mBottomInsetDp = TunerService.parseInteger(newValue, DEFAULT_BOTTOM_INSET_DP);
                     applyBottomInset();
+                    break;
+                case WALLPAPER_DEPTH_FLOATING_KEY:
+                    mFloating = TunerService.parseIntegerSwitch(newValue, false);
+                    updateDepthWallpaperVisibility();
                     break;
                 default:
                     break;
             }
         }
     };
-    
+
+    @Override
     public void setSubjectAlpha(float subjectAlpha) {
-        if (mLockScreenSubject == null) return;
         mLockScreenSubject.post(() -> mLockScreenSubject.setAlpha(subjectAlpha));
     }
 
+    private FadeBottomDrawable getSubjectDrawable() {
+        return mLockScreenSubject.getBackground() instanceof FadeBottomDrawable d ? d : null;
+    }
+
     private void applyBottomFade() {
-        if (mLockScreenSubject == null) return;
-        Drawable background = mLockScreenSubject.getBackground();
-        if (background instanceof FadeBottomDrawable) {
-            ((FadeBottomDrawable) background).setFadeHeightPx(dpToPx(mBottomFadeDp));
-        }
+        FadeBottomDrawable d = getSubjectDrawable();
+        if (d != null) d.setFadeHeightPx(dpToPx(mBottomFadeDp));
     }
 
     private void applyBottomInset() {
-        if (mLockScreenSubject == null) return;
-        Drawable background = mLockScreenSubject.getBackground();
-        if (background instanceof FadeBottomDrawable) {
-            ((FadeBottomDrawable) background).setBottomInsetPx(dpToPx(mBottomInsetDp));
-        }
+        FadeBottomDrawable d = getSubjectDrawable();
+        if (d != null) d.setBottomInsetPx(dpToPx(mBottomInsetDp));
     }
 
     private void applyFadeCurve() {
-        if (mLockScreenSubject == null) return;
-        Drawable background = mLockScreenSubject.getBackground();
-        if (background instanceof FadeBottomDrawable) {
-            ((FadeBottomDrawable) background).setFadeCurveExponent(computeFadeCurveExponent());
-        }
+        FadeBottomDrawable d = getSubjectDrawable();
+        if (d != null) d.setFadeCurveExponent(computeFadeCurveExponent());
     }
 
     private float computeFadeCurveExponent() {
@@ -314,7 +474,8 @@ public class WallpaperDepthUtils implements DepthSubject {
         DisplayMetrics displayMetrics = mContext.getResources().getDisplayMetrics();
         return Math.round(dp * displayMetrics.density);
     }
-    
+
+    @Override
     public void updateDepthWallpaper() {
         updateDepthWallpaper(false);
     }
@@ -326,6 +487,84 @@ public class WallpaperDepthUtils implements DepthSubject {
 
     public FrameLayout getDepthWallpaperView() {
         return mLockScreenSubject;
+    }
+
+    public FrameLayout getBackgroundView() {
+        return mLockScreenBackground;
+    }
+
+    private void updateWallpaperZoomListener() {
+        if (!isDWallpaperEnabled() || !mLockScreenSubject.isAttachedToWindow()) {
+            unregisterWallpaperZoomListener();
+            updateDepthWallpaperVisibility();
+            return;
+        }
+        if (mWallpaperZoomListener != null) return;
+        mWallpaperZoomDisplayId = mLockScreenSubject.getDisplay().getDisplayId();
+        mWallpaperZoomListener = new IWallpaperZoomListener.Stub() {
+            @Override
+            public void onWallpaperZoomChanged(float scale, float pivotX, float pivotY) {
+                mMainHandler.post(() -> {
+                    if (mWallpaperZoomListener != this) return;
+                    boolean firstUpdate = !mHasWallpaperZoom;
+                    setWallpaperZoom(scale, pivotX, pivotY);
+                    if (firstUpdate) {
+                        updateDepthWallpaperVisibility();
+                    }
+                });
+            }
+        };
+        try {
+            WindowManagerGlobal.getWindowManagerService().registerWallpaperZoomListener(
+                    mWallpaperZoomListener, mWallpaperZoomDisplayId);
+        } catch (RemoteException | IllegalArgumentException e) {
+            Log.w(TAG, "Unable to listen for wallpaper zoom", e);
+            mWallpaperZoomListener = null;
+            // Still show the layers, just without following the zoom
+            setWallpaperZoom(1f, Float.NaN, Float.NaN);
+        }
+    }
+
+    private void unregisterWallpaperZoomListener() {
+        if (mWallpaperZoomListener == null) return;
+        IWallpaperZoomListener listener = mWallpaperZoomListener;
+        mWallpaperZoomListener = null;
+        mHasWallpaperZoom = false;
+        try {
+            WindowManagerGlobal.getWindowManagerService().unregisterWallpaperZoomListener(
+                    listener, mWallpaperZoomDisplayId);
+        } catch (RemoteException e) {
+            Log.w(TAG, "Unable to remove wallpaper zoom listener", e);
+        }
+    }
+
+    private void setWallpaperZoom(float scale, float pivotX, float pivotY) {
+        mWallpaperZoomScale = Float.isFinite(scale) && scale > 0f ? scale : 1f;
+        mWallpaperZoomPivotX = pivotX;
+        mWallpaperZoomPivotY = pivotY;
+        mHasWallpaperZoom = true;
+        applyWallpaperZoom();
+    }
+
+    /** Scales both layers exactly like the system wallpaper, around the same screen point. */
+    private void applyWallpaperZoom() {
+        if (!mHasWallpaperZoom) return;
+        applyWallpaperZoom(mLockScreenBackground);
+        applyWallpaperZoom(mLockScreenSubject);
+    }
+
+    private void applyWallpaperZoom(View view) {
+        if (Float.isFinite(mWallpaperZoomPivotX) && Float.isFinite(mWallpaperZoomPivotY)
+                && view.getParent() instanceof View parent) {
+            parent.getLocationOnScreen(mParentLocation);
+            view.setPivotX(mWallpaperZoomPivotX - mParentLocation[0] - view.getLeft());
+            view.setPivotY(mWallpaperZoomPivotY - mParentLocation[1] - view.getTop());
+        } else {
+            view.setPivotX(view.getWidth() / 2f);
+            view.setPivotY(view.getHeight() / 2f);
+        }
+        view.setScaleX(mWallpaperZoomScale);
+        view.setScaleY(mWallpaperZoomScale);
     }
 
     private boolean isDWallpaperEnabled() {
@@ -342,90 +581,100 @@ public class WallpaperDepthUtils implements DepthSubject {
         }
     }
 
-    private boolean canShowDepthWallpaper() {
-        ScrimState currentState = null;
+    private ScrimState getScrimState() {
         try {
-            if (mScrimControllerLazy != null && mScrimControllerLazy.get() != null) {
-                currentState = mScrimControllerLazy.get().getState();
-            }
+            ScrimController controller = mScrimControllerLazy != null
+                    ? mScrimControllerLazy.get() : null;
+            return controller != null ? controller.getState() : null;
         } catch (Throwable t) {
             // Ignore legacy assertion error if SceneContainer is active
+            return null;
         }
-        // Only show on KEYGUARD state when bouncer is NOT showing
-        return mLockScreenSubject != null
-                && isDWallpaperEnabled()
+    }
+
+    private boolean canShowDepthWallpaper() {
+        final ScrimState state = getScrimState();
+        return isDWallpaperEnabled()
+                && mWallpaperLoaded
+                && mHasWallpaperZoom
                 && !mDozing
                 && !mBouncerShowing
                 && !mGlanceableHubShowing
                 && !mUnlocking
                 && mOnLockscreenScene
-                && (currentState == null || currentState == ScrimState.KEYGUARD)
-                && mContext.getResources().getConfiguration().orientation != Configuration.ORIENTATION_LANDSCAPE
+                && (state == null || state == ScrimState.KEYGUARD)
+                && mContext.getResources().getConfiguration().orientation
+                        != Configuration.ORIENTATION_LANDSCAPE
                 && !isAlbumArtVisible()
-                && !sExpandedMediaArtVisible;
+                && !mExpandedMediaArtVisible;
     }
 
+    @Override
     public void updateDepthWallpaperVisibility() {
-        if (mLockScreenSubject == null) return;
-        if (!isDWallpaperEnabled()) {
-            mLockScreenSubject.post(() -> {
-                mLockScreenSubject.setVisibility(View.GONE);
-                mLockScreenSubject.setTranslationZ(-100f);
-                updateFloating(false);
-            });
-            return;
-        }
         mLockScreenSubject.post(() -> {
+            attachBackgroundLayer();
             final boolean canShow = canShowDepthWallpaper();
             if (Log.isLoggable(TAG, Log.DEBUG)) {
-                Log.d(TAG, "visible=" + canShow + " dozing=" + mDozing + " bouncer=" + mBouncerShowing
-                        + " hub=" + mGlanceableHubShowing + " unlocking=" + mUnlocking
-                        + " lockscreen=" + mOnLockscreenScene + " art=" + isAlbumArtVisible()
-                        + " expandedArt=" + sExpandedMediaArtVisible);
+                Log.d(TAG, "visible=" + canShow + " loaded=" + mWallpaperLoaded
+                        + " zoom=" + mHasWallpaperZoom + " dozing=" + mDozing
+                        + " bouncer=" + mBouncerShowing + " hub=" + mGlanceableHubShowing
+                        + " unlocking=" + mUnlocking + " lockscreen=" + mOnLockscreenScene
+                        + " art=" + isAlbumArtVisible() + " expandedArt="
+                        + mExpandedMediaArtVisible);
             }
-            final int targetVisibility = canShow ? View.VISIBLE : View.GONE;
             if (canShow) {
                 mLockScreenSubject.animate().cancel();
-            }
-            mLockScreenSubject.setVisibility(targetVisibility);
-            if (canShow) {
                 mLockScreenSubject.setAlpha(1f);
-                mLockScreenSubject.setTranslationZ(0f);
-                mLockScreenSubject.invalidate();
-            } else {
-                mLockScreenSubject.setTranslationZ(-100f);
+                mLockScreenBackground.animate().cancel();
+                mLockScreenBackground.setAlpha(1f);
             }
+            final int visibility = canShow ? View.VISIBLE : View.GONE;
+            mLockScreenSubject.setVisibility(visibility);
+            mLockScreenBackground.setVisibility(visibility);
             updateFloating(canShow);
         });
     }
-    
+
+    @Override
     public void hideDepthWallpaper() {
-        if (mLockScreenSubject == null) return;
-        if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "hide", new Throwable());
         mLockScreenSubject.post(() -> {
             updateFloating(false);
             mLockScreenSubject.setVisibility(View.GONE);
-            mLockScreenSubject.setTranslationZ(-100f);
+            mLockScreenBackground.setVisibility(View.GONE);
         });
     }
 
+    @Override
     public void hideDepthWallpaperImmediate() {
-        if (mLockScreenSubject == null) return;
-        if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "hideImmediate", new Throwable());
-        mLockScreenSubject.post(() -> {
+        runOnMain(() -> {
             updateFloating(false);
             mLockScreenSubject.animate().cancel();
+            mLockScreenBackground.animate().cancel();
+            if (mLockScreenSubject.getVisibility() != View.VISIBLE) {
+                mLockScreenBackground.setVisibility(View.GONE);
+                return;
+            }
             mLockScreenSubject.animate()
                     .alpha(0f)
                     .setDuration(120)
                     .withEndAction(() -> {
                         mLockScreenSubject.setAlpha(1f);
+                        mLockScreenBackground.setAlpha(1f);
                         if (canShowDepthWallpaper()) return;
                         mLockScreenSubject.setVisibility(View.GONE);
-                        mLockScreenSubject.setTranslationZ(-100f);
+                        mLockScreenBackground.setVisibility(View.GONE);
                     })
                     .start();
+            mLockScreenBackground.animate().alpha(0f).setDuration(120).start();
         });
+    }
+
+    private void runOnMain(Runnable r) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            r.run();
+        } else {
+            mMainHandler.post(r);
+        }
     }
 
     private void updateFloating(boolean subjectShowing) {
@@ -437,97 +686,218 @@ public class WallpaperDepthUtils implements DepthSubject {
         }
     }
 
-    public Bitmap getResizedBitmap(Bitmap wallpaperBitmap, float xOffsetDp, float yOffsetDp) {
-        Rect displayBounds = mContext.getSystemService(WindowManager.class)
+    /** Always portrait, so sleeping in landscape never stretches the layers. */
+    private Rect getDepthWallpaperBounds() {
+        Rect bounds = mContext.getSystemService(WindowManager.class)
                 .getCurrentWindowMetrics()
                 .getBounds();
-        DisplayMetrics displayMetrics = mContext.getResources().getDisplayMetrics();
-        float xOffsetPx = xOffsetDp * displayMetrics.density;
-        float yOffsetPx = yOffsetDp * displayMetrics.density;
-        float ratioW = displayBounds.width() / (float) wallpaperBitmap.getWidth();
-        float ratioH = displayBounds.height() / (float) wallpaperBitmap.getHeight();
-        int desiredHeight = Math.round(Math.max(ratioH, ratioW) * wallpaperBitmap.getHeight());
-        int desiredWidth = Math.round(Math.max(ratioH, ratioW) * wallpaperBitmap.getWidth());
-        desiredHeight = Math.max(desiredHeight, 0);
-        desiredWidth = Math.max(desiredWidth, 0);
-        Bitmap scaledWallpaperBitmap = Bitmap.createScaledBitmap(wallpaperBitmap, desiredWidth, desiredHeight, true);
-        int xPixelShift = Math.max((desiredWidth - displayBounds.width()) / 2, 0) - Math.round(xOffsetPx);
-        int yPixelShift = Math.max((desiredHeight - displayBounds.height()) / 2, 0) - Math.round(yOffsetPx);
-        int cropWidth = Math.min(displayBounds.width(), scaledWallpaperBitmap.getWidth() - xPixelShift);
-        int cropHeight = Math.min(displayBounds.height(), scaledWallpaperBitmap.getHeight() - yPixelShift);
-        scaledWallpaperBitmap = Bitmap.createBitmap(scaledWallpaperBitmap, Math.max(xPixelShift, 0), Math.max(yPixelShift, 0), cropWidth, cropHeight);
-        return scaledWallpaperBitmap;
+        return new Rect(0, 0,
+                Math.min(bounds.width(), bounds.height()),
+                Math.max(bounds.width(), bounds.height()));
     }
 
+    public Bitmap getResizedBitmap(Bitmap wallpaperBitmap, float xOffsetDp, float yOffsetDp) {
+        return getResizedBitmap(wallpaperBitmap, xOffsetDp, yOffsetDp,
+                getDepthWallpaperBounds(), mContext.getResources().getDisplayMetrics().density);
+    }
+
+    /** Center-crops to the bounds; the offset moves the image without clamping it. */
+    private static Bitmap getResizedBitmap(Bitmap wallpaperBitmap, float xOffsetDp,
+            float yOffsetDp, Rect displayBounds, float density) {
+        int width = displayBounds.width();
+        int height = displayBounds.height();
+        float scale = Math.max(width / (float) wallpaperBitmap.getWidth(),
+                height / (float) wallpaperBitmap.getHeight());
+        Matrix matrix = new Matrix();
+        matrix.setScale(scale, scale);
+        matrix.postTranslate(
+                (width - wallpaperBitmap.getWidth() * scale) / 2f + xOffsetDp * density,
+                (height - wallpaperBitmap.getHeight() * scale) / 2f + yOffsetDp * density);
+        Bitmap resizedBitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(resizedBitmap);
+        canvas.drawBitmap(wallpaperBitmap, matrix, new Paint(Paint.FILTER_BITMAP_FLAG));
+        return resizedBitmap;
+    }
+
+    @Override
     public void updateDepthWallpaper(boolean forced) {
-        if (mLockScreenSubject == null || !isDWallpaperEnabled()) return;
-        boolean pathChanged = (mPreviousWallpaperPath != null && !mPreviousWallpaperPath.equals(mWallpaperSubjectPath));
-        boolean backgroundMissing = (mLockScreenSubject.getBackground() == null);
-        if (!mWallpaperLoaded || pathChanged || backgroundMissing || forced) {
-            Log.d("WallpaperDepthUtils", "updateDepthWallpaper: " + (mWallpaperLoaded || forced ? "update required" : "first load"));
-            new LoadWallpaperTask().execute();
-            mWallpaperLoaded = true;
-            mPreviousWallpaperPath = mWallpaperSubjectPath;
+        if (!mTunableRegistered || !isDWallpaperEnabled()) {
+            clearDepthWallpaper();
+            return;
+        }
+        if (forced || (!mWallpaperLoaded && mLoadWallpaperTask == null)) {
+            // Keep the current layers on screen while the same subject is reloaded
+            boolean keepLayers = mWallpaperLoaded
+                    && mSubjectUserId == mUserTracker.getUserId()
+                    && mSubjectWallpaperId == getLockWallpaperId(mSubjectUserId)
+                    && Objects.equals(mLoadedSubjectPath, mWallpaperSubjectPath);
+            if (keepLayers) {
+                if (mLoadWallpaperTask != null) mLoadWallpaperTask.cancel(false);
+            } else {
+                clearDepthWallpaper();
+            }
+            mLoadWallpaperTask = new LoadWallpaperTask(mWallpaperSubjectPath, mOffsetX, mOffsetY,
+                    mSubjectUserId);
+            mLoadWallpaperTask.execute();
         }
         updateDepthWallpaperVisibility();
     }
 
-    private class LoadWallpaperTask extends AsyncTask<Void, Void, Drawable> {
-        @Override
-        protected Drawable doInBackground(Void... voids) {
-            try {
-                Log.d("LoadWallpaperTask", "Wallpaper path: " + mWallpaperSubjectPath);
-                Bitmap bitmap = BitmapFactory.decodeFile(mWallpaperSubjectPath);
-                if (bitmap == null) {
-                    Log.d("LoadWallpaperTask", "Failed to decode bitmap from file");
-                    return null;
-                }
-                Bitmap resizedBitmap = getResizedBitmap(bitmap, mOffsetX, mOffsetY);
-                if (resizedBitmap == null) {
-                    Log.d("LoadWallpaperTask", "Failed to decode resized bitmap from file");
-                    return null;
-                }
-                if (mWallpaperBitmap != null) {
-                    mWallpaperBitmap = null;
-                }
-                mWallpaperBitmap = resizedBitmap;
-                Drawable bitmapDrawable = new FadeBottomDrawable(mWallpaperBitmap, dpToPx(mBottomFadeDp));
-                ((FadeBottomDrawable) bitmapDrawable).setFadeCurveExponent(computeFadeCurveExponent());
-                ((FadeBottomDrawable) bitmapDrawable).setBottomInsetPx(dpToPx(mBottomInsetDp));
-                bitmapDrawable.setAlpha(255);
-                return bitmapDrawable;
-            } catch (OutOfMemoryError e) {
-                Log.e("LoadWallpaperTask", "Out of memory error", e);
-                return null;
-            } catch (Exception e) {
-                Log.e("LoadWallpaperTask", "Error loading wallpaper", e);
+    private void clearDepthWallpaper() {
+        if (mLoadWallpaperTask != null) {
+            mLoadWallpaperTask.cancel(false);
+            mLoadWallpaperTask = null;
+        }
+        mWallpaperLoaded = false;
+        mLoadedBounds = null;
+        mLoadedSubjectPath = null;
+        updateFloating(false);
+        mLockScreenSubject.animate().cancel();
+        mLockScreenSubject.setVisibility(View.GONE);
+        mLockScreenSubject.setAlpha(1f);
+        mLockScreenSubject.setBackground(null);
+        mLockScreenBackground.animate().cancel();
+        mLockScreenBackground.setVisibility(View.GONE);
+        mLockScreenBackground.setAlpha(1f);
+        mLockScreenBackground.setBackground(null);
+    }
+
+    /** The lock wallpaper as the subject extractor saw it; null under a live wallpaper. */
+    private Bitmap loadLockWallpaperBitmap(int userId) {
+        Context userContext = mContext.createContextAsUser(UserHandle.of(userId), 0);
+        WallpaperManager wm = WallpaperManager.getInstance(userContext);
+        if (wm == null) return null;
+        try {
+            if (wm.getWallpaperInfo(WallpaperManager.FLAG_LOCK) != null) {
+                // Keep the live wallpaper visible behind the subject
                 return null;
             }
+        } catch (Exception ignored) {
         }
-
-        @Override
-        protected void onPostExecute(Drawable drawable) {
-            if (drawable == null || mWallpaperBitmap == null) {
-                Log.d("LoadWallpaperTask", "decodeFile returned nothing, skipping application of subject as background");
-                mWallpaperLoaded = false;
-                updateDepthWallpaperVisibility();
-                return;
+        for (int which : new int[] {WallpaperManager.FLAG_LOCK, WallpaperManager.FLAG_SYSTEM}) {
+            try (ParcelFileDescriptor pfd = wm.getWallpaperFile(which)) {
+                if (pfd != null) {
+                    Bitmap bmp = BitmapFactory.decodeFileDescriptor(pfd.getFileDescriptor());
+                    if (bmp != null) return bmp;
+                }
+            } catch (Exception ignored) {
             }
-            mLockScreenSubject.setBackground(drawable);
-            mLockScreenSubject.getBackground().setAlpha(mDWallOpacity);
-            Log.d("LoadWallpaperTask", "Subject Loaded!");
-            updateDepthWallpaperVisibility();
         }
+        try {
+            Drawable drawable = wm.getDrawable();
+            if (drawable instanceof BitmapDrawable bd && bd.getBitmap() != null) {
+                return bd.getBitmap().copy(Bitmap.Config.ARGB_8888, false);
+            }
+        } catch (Exception ignored) {
+        }
+        try {
+            File deFile = new File(userContext.createDeviceProtectedStorageContext()
+                    .getFilesDir(), "wallpaper.jpg");
+            if (deFile.exists()) {
+                return BitmapFactory.decodeFile(deFile.getAbsolutePath());
+            }
+        } catch (Exception ignored) {
+        }
+        return null;
+    }
 
-        @Override
-        protected void onCancelled() {
-            super.onCancelled();
-            mWallpaperBitmap = null;
+    private static final class WallpaperLayers {
+        final Drawable background;
+        final FadeBottomDrawable subject;
+
+        WallpaperLayers(Drawable background, FadeBottomDrawable subject) {
+            this.background = background;
+            this.subject = subject;
         }
     }
-    
+
+    private class LoadWallpaperTask extends AsyncTask<Void, Void, WallpaperLayers> {
+        private final String mSubjectPath;
+        private final int mSubjectOffsetX;
+        private final int mSubjectOffsetY;
+        private final int mUserId;
+        private final Rect mDisplayBounds;
+        private final float mDensity;
+        private final int mFadePx;
+        private final int mInsetPx;
+        private final float mCurve;
+
+        LoadWallpaperTask(String subjectPath, int offsetX, int offsetY, int userId) {
+            mSubjectPath = subjectPath;
+            mSubjectOffsetX = offsetX;
+            mSubjectOffsetY = offsetY;
+            mUserId = userId;
+            mDisplayBounds = getDepthWallpaperBounds();
+            mDensity = mContext.getResources().getDisplayMetrics().density;
+            mFadePx = dpToPx(mBottomFadeDp);
+            mInsetPx = dpToPx(mBottomInsetDp);
+            mCurve = computeFadeCurveExponent();
+        }
+
+        @Override
+        protected WallpaperLayers doInBackground(Void... voids) {
+            try {
+                if (isCancelled()) return null;
+                Bitmap bitmap = BitmapFactory.decodeFile(mSubjectPath);
+                if (bitmap == null) {
+                    Log.w(TAG, "Failed to decode subject " + mSubjectPath);
+                    return null;
+                }
+                Bitmap subject = getResizedBitmap(bitmap, mSubjectOffsetX, mSubjectOffsetY,
+                        mDisplayBounds, mDensity);
+                bitmap.recycle();
+                if (isCancelled()) return null;
+
+                FadeBottomDrawable subjectDrawable = new FadeBottomDrawable(subject, mFadePx);
+                subjectDrawable.setFadeCurveExponent(mCurve);
+                subjectDrawable.setBottomInsetPx(mInsetPx);
+
+                Drawable backgroundDrawable = null;
+                Bitmap wallpaper = loadLockWallpaperBitmap(mUserId);
+                if (wallpaper != null && !isCancelled()) {
+                    Bitmap resized = getResizedBitmap(wallpaper, 0, 0, mDisplayBounds, mDensity);
+                    wallpaper.recycle();
+                    backgroundDrawable = new BitmapDrawable(mContext.getResources(), resized);
+                }
+                return new WallpaperLayers(backgroundDrawable, subjectDrawable);
+            } catch (OutOfMemoryError e) {
+                Log.e(TAG, "Out of memory loading the depth wallpaper", e);
+                return null;
+            } catch (Exception e) {
+                Log.e(TAG, "Error loading the depth wallpaper", e);
+                return null;
+            }
+        }
+
+        @Override
+        protected void onPostExecute(WallpaperLayers layers) {
+            if (mLoadWallpaperTask != this || isCancelled()) return;
+            clearDepthWallpaperIfChanged();
+            if (mLoadWallpaperTask != this) return;
+            mLoadWallpaperTask = null;
+            if (!isDWallpaperEnabled() || layers == null) {
+                clearDepthWallpaper();
+                return;
+            }
+            mLockScreenBackground.setBackground(layers.background);
+            mLockScreenSubject.setBackground(layers.subject);
+            layers.subject.setAlpha(mDWallOpacity);
+            applyBottomFade();
+            applyFadeCurve();
+            applyBottomInset();
+            mWallpaperLoaded = true;
+            mLoadedBounds = new Rect(mDisplayBounds);
+            mLoadedSubjectPath = mSubjectPath;
+            applyWallpaperZoom();
+            updateDepthWallpaperVisibility();
+        }
+    }
+
     public void onDetachedFromWindow() {
+        unregisterWallpaperZoomListener();
+        clearDepthWallpaper();
+        mBroadcastDispatcher.unregisterReceiver(mWallpaperChangedReceiver);
         mTunerService.removeTunable(mTunable);
-        mWallpaperBitmap = null;
+        mTunableRegistered = false;
     }
 }
