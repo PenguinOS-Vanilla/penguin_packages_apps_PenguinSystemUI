@@ -510,26 +510,32 @@ private fun ContentScope.PenguinGridPages(
                 minHeight = pageHeight,
             ) { item ->
                 val inQqs = page == 0 && item.bottom <= QQS_ROWS
-                CompositionLocalProvider(
-                    LocalGlassBlurAlpha provides if (combined && !inQqs) arrivingGlass else gridBlurAlpha
-                ) {
+                val cardKey =
+                    when {
+                        page != 0 -> null
+                        item.spec == FOLDER_SPEC -> Elements.ConnectivityFolder
+                        item.spec == MEDIA_SPEC -> PenguinMediaElement
+                        item.spec == PenguinGrid.BRIGHTNESS_SPEC -> SharedSliderKey.Brightness
+                        item.spec == PenguinGrid.VOLUME_SPEC -> SharedSliderKey.Volume
+                        else -> null
+                    }
+                val baseGlass = if (combined && !inQqs) arrivingGlass else gridBlurAlpha
+                // A card that fades instead of moving with the transition (into an open sheet)
+                // stops drawing at alpha 0; its glass must fade with it, or its blur stays behind
+                // as an empty outline.
+                val cardGlass =
+                    remember(baseGlass, cardKey) {
+                        if (cardKey == null) baseGlass
+                        else { { baseGlass() * (cardKey.currentAlpha() ?: 1f) } }
+                    }
+                CompositionLocalProvider(LocalGlassBlurAlpha provides cardGlass) {
                 GridItemContent(
                     viewModel = viewModel,
                     item = item,
                     mediaShown = mediaShown,
                     interactable = interactable,
                     listening = { listening },
-                    modifier =
-                        when {
-                            page != 0 -> Modifier
-                            item.spec == FOLDER_SPEC -> Modifier.element(Elements.ConnectivityFolder)
-                            item.spec == MEDIA_SPEC -> Modifier.element(PenguinMediaElement)
-                            item.spec == PenguinGrid.BRIGHTNESS_SPEC ->
-                                Modifier.element(SharedSliderKey.Brightness)
-                            item.spec == PenguinGrid.VOLUME_SPEC ->
-                                Modifier.element(SharedSliderKey.Volume)
-                            else -> Modifier
-                        },
+                    modifier = if (cardKey != null) Modifier.element(cardKey) else Modifier,
                 )
                 }
             }
