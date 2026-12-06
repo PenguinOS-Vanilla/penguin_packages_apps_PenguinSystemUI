@@ -137,7 +137,9 @@ fun LockscreenExpandedMediaArt(
             }
     }
     LaunchedEffect(Unit) {
-        snapshotFlow { state.fraction > 0f || (state.artEnabled && state.mediaVisible) }
+        // Only while artwork is really drawn over the wallpaper: with the expanded art or now bar
+        // merely turned on, playing media alone hid the depth subject.
+        snapshotFlow { state.fraction > 0f || state.nowBarShowsArt }
             .distinctUntilChanged()
             .collect { DepthSubject.get()?.setExpandedMediaArtVisible(it) }
     }
