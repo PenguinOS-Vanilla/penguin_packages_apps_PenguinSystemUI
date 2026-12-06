@@ -59,6 +59,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.systemui.qs.composefragment.BrightnessLayout
 import com.android.systemui.qs.composefragment.VolumeLayout
+import com.android.systemui.qs.composefragment.isHeadphones
+import com.android.systemui.qs.composefragment.rememberMediaOutput
 import com.android.systemui.qs.composefragment.glassSurface
 import com.android.systemui.qs.shared.style.glassRim
 import com.android.systemui.qs.shared.style.liquidGlassOn
@@ -175,23 +177,7 @@ private val SideIconSize = 48.dp
 /** Where media plays now, as iOS names the AirPods beside its volume slider. */
 @Composable
 private fun OutputDeviceLabel() {
-    val context = LocalContext.current
-    val audio = remember(context) { context.getSystemService(AudioManager::class.java) }
-    var output by remember { mutableStateOf(mediaOutput(audio)) }
-    DisposableEffect(audio) {
-        val callback =
-            object : AudioDeviceCallback() {
-                override fun onAudioDevicesAdded(added: Array<out AudioDeviceInfo>?) {
-                    output = mediaOutput(audio)
-                }
-
-                override fun onAudioDevicesRemoved(removed: Array<out AudioDeviceInfo>?) {
-                    output = mediaOutput(audio)
-                }
-            }
-        audio.registerAudioDeviceCallback(callback, Handler(Looper.getMainLooper()))
-        onDispose { audio.unregisterAudioDeviceCallback(callback) }
-    }
+    val output = rememberMediaOutput()
     val external = output?.takeIf { it.type != AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
     val name =
         external?.name?.takeIf { it.isNotBlank() }
@@ -200,7 +186,7 @@ private fun OutputDeviceLabel() {
         Icon(
             painter =
                 painterResource(
-                    if (external != null) R.drawable.ic_headset
+                    if (output.isHeadphones()) R.drawable.ic_headset
                     else R.drawable.lg_glyph_speaker_2_fill
                 ),
             contentDescription = null,
@@ -218,17 +204,6 @@ private fun OutputDeviceLabel() {
         )
     }
 }
-
-private fun mediaOutput(audio: AudioManager): AudioDeviceAttributes? =
-    try {
-        audio
-            .getDevicesForAttributes(
-                AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()
-            )
-            .firstOrNull()
-    } catch (e: SecurityException) {
-        null
-    }
 
 /** Under Liquid Glass the slider gets its own light track and rim. */
 @Composable

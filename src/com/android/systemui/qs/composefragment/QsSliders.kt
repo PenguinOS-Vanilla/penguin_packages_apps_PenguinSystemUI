@@ -361,6 +361,7 @@ fun VolumeLayout(
 
     val cosVolume =
         LocalQsPanelStyle.current == QsPanelStyle.ColorOs || rememberCosFeature(CosFeature.QuickSettings)
+    val headphones = rememberMediaOutput().isHeadphones()
 
     // The level a tap brings back after muting, or after the slider was dragged to zero.
     var restoreVolume by remember { mutableStateOf(0) }
@@ -395,9 +396,13 @@ fun VolumeLayout(
             val icon =
                 painterResource(
                     id =
-                        if (isMuted || currentVolume == 0) R.drawable.ic_volume_off
-                        else if (liquidGlassOn) R.drawable.lg_glyph_speaker_2_fill
-                        else R.drawable.ic_volume_media
+                        mediaVolumeIcon(
+                            muted = isMuted || currentVolume == 0,
+                            headphones = headphones,
+                            speaker =
+                                if (liquidGlassOn) R.drawable.lg_glyph_speaker_2_fill
+                                else R.drawable.ic_volume_media,
+                        )
                 )
             if (horizontal) {
                 HorizontalSlider(
@@ -418,8 +423,11 @@ fun VolumeLayout(
                     height = sliderHeight,
                     fraction = sliderValue,
                     icon = painterResource(
-                        if (isMuted || currentVolume == 0) R.drawable.ic_volume_off
-                        else R.drawable.ic_volume_media
+                        mediaVolumeIcon(
+                            muted = isMuted || currentVolume == 0,
+                            headphones = headphones,
+                            speaker = R.drawable.ic_volume_media,
+                        )
                     ),
                     iconTint = CosVolumeTint,
                 ) {
