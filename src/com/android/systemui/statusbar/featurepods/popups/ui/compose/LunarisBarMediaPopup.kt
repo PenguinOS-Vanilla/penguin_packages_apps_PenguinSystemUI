@@ -22,7 +22,9 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -137,6 +139,14 @@ internal fun LunarisBarMediaPopup(model: MediaControlChipModel, seekBarStyle: Me
                 enabled = settings.enabled("status_glow", true) && !settings.isReducedMotion,
                 origin = DpOffset(48.dp, 48.dp),
             )
+            // A tap anywhere on the panel opens the player's app, not only on its title.
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                enabled = model.openApp != null,
+            ) {
+                model.openApp?.invoke()
+            }
     ) {
         when (settings.mediaBackground) {
             1,
