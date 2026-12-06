@@ -220,7 +220,11 @@ private fun PenguinMediaCardContent(
         val seekColor = rememberCosMediaColor((card.background as? CommonIcon.Loaded)?.drawable)
         CompositionLocalProvider(LocalCosSeekColor provides seekColor) {
         when {
-            expanded -> ExpandedMediaPlayer(card, dots)
+            // A tap on the full player opens the app, like a tap on the smaller cards.
+            expanded ->
+                MediaCardContainer(card, RoundedCornerShape(ExpandedCorner)) {
+                    ExpandedMediaPlayer(card, dots)
+                }
             tall -> TallMediaCard(card, card.navigation, height ?: qsModuleHeight(6), dots)
             large -> LargeMediaCard(card, card.navigation, height ?: qsModuleHeight(4), dots)
             square -> SquareMediaCard(card, card.navigation, dots, height)
