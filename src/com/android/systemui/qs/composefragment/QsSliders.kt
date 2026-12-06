@@ -86,6 +86,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
@@ -671,16 +673,8 @@ fun VerticalSlider(
     val iconSize = if (capsule) 28.dp else 24.dp
     val iconBottomPadding = if (capsule) housingHeight * 0.16f else 16.dp
 
-    val iconCoveredFraction =
-        if (housingHeight > 0.dp) (iconBottomPadding + iconSize) / housingHeight else 0f
-    val iconTint =
-        if (glass && glassIconTint != null) {
-            glassIconTint
-        } else if (value > iconCoveredFraction) {
-            MaterialTheme.colorScheme.onPrimary
-        } else {
-            MaterialTheme.colorScheme.onSurface
-        }
+    val fixedTint = glassIconTint.takeIf { glass }
+    val onFill = MaterialTheme.colorScheme.onPrimary
 
     Box(
         modifier = modifier
@@ -722,11 +716,31 @@ fun VerticalSlider(
         Icon(
             painter = icon,
             contentDescription = null,
-            tint = iconTint,
+            tint = fixedTint ?: MaterialTheme.colorScheme.onSurface,
             modifier = Modifier
                 .padding(bottom = iconBottomPadding)
                 .size(iconSize)
         )
+        // The part of the icon the fill covers is drawn in the colour on the fill, so the icon
+        // reads at every level, also when the fill ends across it.
+        if (fixedTint == null) {
+            Icon(
+                painter = icon,
+                contentDescription = null,
+                tint = onFill,
+                modifier = Modifier
+                    .padding(bottom = iconBottomPadding)
+                    .size(iconSize)
+                    .drawWithContent {
+                        val fillTop = (iconBottomPadding + iconSize - housingHeight * value).toPx()
+                        if (fillTop < size.height) {
+                            clipRect(top = fillTop.coerceAtLeast(0f)) {
+                                this@drawWithContent.drawContent()
+                            }
+                        }
+                    }
+            )
+        }
     }
 }
 
