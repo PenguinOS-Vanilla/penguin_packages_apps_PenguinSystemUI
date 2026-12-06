@@ -17,6 +17,7 @@
  */
 package com.android.systemui.util;
 
+import android.app.WallpaperInfo;
 import android.app.WallpaperManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
@@ -266,6 +267,15 @@ public class WallpaperDepthUtils implements DepthSubject {
                 : wm.getWallpaperIdForUser(WallpaperManager.FLAG_SYSTEM, userId);
     }
 
+    private boolean isGalleryLockWallpaper(int userId) {
+        WallpaperManager wm = WallpaperManager.getInstance(mContext);
+        int which = wm.getWallpaperIdForUser(WallpaperManager.FLAG_LOCK, userId) > 0
+                ? WallpaperManager.FLAG_LOCK : WallpaperManager.FLAG_SYSTEM;
+        WallpaperInfo info = wm.getWallpaperInfo(which, userId);
+        return info != null && "com.android.wallpaper".equals(info.getPackageName())
+                && info.getServiceName().startsWith("com.android.customization.gallery.");
+    }
+
     private final BroadcastReceiver mWallpaperChangedReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
@@ -289,7 +299,14 @@ public class WallpaperDepthUtils implements DepthSubject {
             updateWallpaperZoomListener();
             return;
         }
-        if (mSubjectWallpaperId == getLockWallpaperId(mSubjectUserId)) {
+        int lockWallpaperId = getLockWallpaperId(mSubjectUserId);
+        if (mSubjectWallpaperId == lockWallpaperId) {
+            return;
+        }
+        // The gallery puts its effect over the photo the subject was just cut from, and the
+        // effect masks itself with that subject, so the new wallpaper keeps it.
+        if (isGalleryLockWallpaper(mSubjectUserId)) {
+            mSubjectWallpaperId = lockWallpaperId;
             return;
         }
         String currentSubjectPath = mTunerService.getValue(WALLPAPER_DEPTH_KEY);
