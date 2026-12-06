@@ -288,11 +288,28 @@ internal fun rememberPenguinGridModel(viewModel: QuickSettingsContainerViewModel
 /** Rows that fit a scrolling host column, or null when the whole page fits. */
 @Composable
 private fun fittingRows(): Int? {
-    val available = LocalQsWideFit.current?.availableBodyPx ?: return null
+    val available =
+        LocalQsWideFit.current?.availableBodyPx
+            ?: return penguinPanelRows().takeIf { it < PenguinGrid.MAX_ROWS }
     val cell = with(LocalDensity.current) { penguinCell().toPx() }
     val gap = with(LocalDensity.current) { PenguinGridGap.toPx() }
     val rows = ((available + gap) / (cell + gap)).toInt()
     return rows.coerceAtLeast(QQS_ROWS).takeIf { it < PenguinGrid.MAX_ROWS }
+}
+
+/** Height the panel keeps for its header, brightness slider, footer and the system bars. */
+private val PanelChromeHeight = 280.dp
+
+/** Rows a full Control Centre page shows at the current display size. */
+@Composable
+internal fun penguinPanelRows(): Int {
+    if (LocalPenguinGridFlavor.current != PenguinGrid.Flavor.ControlCentre) {
+        return LocalPenguinGridFlavor.current.maxRows
+    }
+    val cell = penguinCell()
+    val space = LocalConfiguration.current.screenHeightDp.dp - PanelChromeHeight
+    val rows = ((space + PenguinGridGap) / (cell + PenguinGridGap)).toInt()
+    return if (rows >= PenguinGrid.MAX_ROWS) PenguinGrid.MAX_ROWS else PenguinGrid.MAX_ROWS - 1
 }
 
 @Composable

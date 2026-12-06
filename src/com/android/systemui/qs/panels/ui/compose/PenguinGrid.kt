@@ -24,7 +24,7 @@ import org.json.JSONObject
 object PenguinGrid {
     const val COLUMNS = 4
 
-    const val MAX_ROWS = 6
+    const val MAX_ROWS = 7
 
     const val SETTING = "qs_penguin_grid"
 

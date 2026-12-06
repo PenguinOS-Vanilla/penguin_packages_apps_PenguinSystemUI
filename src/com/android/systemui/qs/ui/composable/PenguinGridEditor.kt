@@ -101,6 +101,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -138,6 +139,8 @@ import com.android.systemui.qs.ui.viewmodel.QuickSettingsContainerViewModel
 import com.android.systemui.res.R
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 
 private val BadgeSize = 24.dp
@@ -147,7 +150,8 @@ private val BadgeZone = 26.dp
 private val EdgeZone = 36.dp
 private const val EdgeDwellMillis = 550L
 
-private const val LiftMillis = 280L
+/** How long the pointer rests over a cell before the other tiles make room there. */
+private const val SettleMillis = 300L
 
 private const val AddedNoticeMillis = 1800L
 
@@ -166,6 +170,8 @@ private val MinWideEditCell = 40.dp
 
 private class Drag(val item: Item, val fromPage: Int, val grab: Offset) {
     var pointer by mutableStateOf(Offset.Zero)
+    /** Page, column and row the tile drops into: set once the pointer has rested over a cell. */
+    var settled by mutableStateOf<Triple<Int, Int, Int>?>(null)
 }
 
 @Composable
@@ -295,7 +301,14 @@ private fun ContentScope.PenguinGridEditorContent(
     val pageCount = pages.size + if (drag != null && !oneUi) 1 else 0
     val pagerState = rememberPagerState(pageCount = { pageCount })
     val scope = rememberCoroutineScope()
-    val pageHeight = penguinPageHeight(pages, extraRows = 1)
+    // The spare row to drop into is only offered while the panel can show it.
+    val maxRows = penguinPanelRows()
+    val spareRow = { page: List<Item> -> if (PenguinGrid.rows(page) < maxRows) 1 else 0 }
+    val pageHeight =
+        penguinPageHeight(
+            pages,
+            extraRows = if (pages.any { PenguinGrid.rows(it) >= maxRows }) 0 else 1,
+        )
     val horizontalMargin = PenguinGridMargin
     val rowHeight = penguinCell()
     val gap = PenguinGridGap
@@ -444,13 +457,36 @@ private fun ContentScope.PenguinGridEditorContent(
                         val without =
                             if (index == activeDrag.fromPage) page.filter { it != activeDrag.item }
                             else page
-                        if (index == targetPage && !overToggles) {
-                            val (x, y) = metrics.cellFor(activeDrag.pointer - activeDrag.grab)
-                            dropOnto(without, activeDrag.item, x, y)
+                        val settled = activeDrag.settled
+                        if (index == targetPage && !overToggles && settled?.first == index) {
+                            dropOnto(without, activeDrag.item, settled.second, settled.third)
                         } else {
                             without
                         }
                     }
+                }
+
+                LaunchedEffect(activeDrag) {
+                    val held = activeDrag ?: return@LaunchedEffect
+                    // Like the stock editor, the tiles only make room once the dragged tile has
+                    // rested over a cell, so passing over them on the way does not reshuffle them.
+                    snapshotFlow {
+                            Triple(
+                                pagerState.currentPage,
+                                currentMetrics.cellFor(held.pointer - held.grab),
+                                pagerState.isScrollInProgress,
+                            )
+                        }
+                        .distinctUntilChanged()
+                        .collectLatest { (page, cell, scrolling) ->
+                            if (scrolling) return@collectLatest
+                            delay(SettleMillis)
+                            val next = Triple(page, cell.first, cell.second)
+                            if (held.settled != next) {
+                                held.settled = next
+                                haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            }
+                        }
                 }
 
                 LaunchedEffect(activeDrag) {
@@ -523,7 +559,7 @@ private fun ContentScope.PenguinGridEditorContent(
                                     // turns the page instead of moving the tile.
                                     var last = down.position
                                     val moved =
-                                        withTimeoutOrNull(LiftMillis) {
+                                        withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
                                             while (true) {
                                                 val event =
                                                     awaitPointerEvent(PointerEventPass.Initial)
@@ -570,7 +606,6 @@ private fun ContentScope.PenguinGridEditorContent(
                                     }
                                     val held = started ?: return@awaitEachGesture
                                     val target = pagerState.currentPage
-                                    val (x, y) = currentMetrics.cellFor(held.pointer - held.grab)
                                     val letGo = held.pointer - held.grab
                                     dropFrom[held.item.spec] =
                                         IntOffset(letGo.x.roundToInt(), letGo.y.roundToInt())
@@ -591,8 +626,15 @@ private fun ContentScope.PenguinGridEditorContent(
                                         commit(next)
                                         return@awaitEachGesture
                                     }
+                                    // Let go before resting over a cell: the tile goes back.
+                                    val settled = held.settled
+                                    if (settled == null || settled.first != target) {
+                                        dropFrom.remove(held.item.spec)
+                                        return@awaitEachGesture
+                                    }
                                     next[target] =
-                                        dropOnto(next[target], held.item, x, y).toMutableList()
+                                        dropOnto(next[target], held.item, settled.second, settled.third)
+                                            .toMutableList()
                                     commit(next)
                                 } finally {
                                     drag = null
@@ -607,7 +649,10 @@ private fun ContentScope.PenguinGridEditorContent(
                     ) { index ->
                         EditPage(
                             items = preview(index),
-                            rows = PenguinGrid.rows(pages.getOrNull(index).orEmpty()) + 1,
+                            rows =
+                                pages.getOrNull(index).orEmpty().let {
+                                    PenguinGrid.rows(it) + spareRow(it)
+                                },
                             metrics = metrics,
                             columnWidth = columnWidth,
                             rowHeight = rowHeight,
