@@ -445,7 +445,8 @@ private fun ContentScope.PenguinGridPages(
     val expanded =
         ConnectivityFolderExpansion.expanded ||
             PenguinMediaExpansion.expanded ||
-            PenguinSliderExpansion.sheet != PenguinSliderSheet.None
+            PenguinSliderExpansion.sheet != PenguinSliderSheet.None ||
+            PenguinTilePanelExpansion.spec != null
     val progress = remember { Animatable(0f) }
     LaunchedEffect(expanded) {
         progress.animateTo(
@@ -589,15 +590,23 @@ private fun ExpandedSheet(
     var showingMedia by remember { mutableStateOf(PenguinMediaExpansion.expanded) }
     // The sheet keeps its content while it shrinks away after closing.
     var sliderSheet by remember { mutableStateOf(PenguinSliderExpansion.sheet) }
+    var tilePanel by remember { mutableStateOf(PenguinTilePanelExpansion.spec) }
     if (PenguinMediaExpansion.expanded) {
         showingMedia = true
         sliderSheet = PenguinSliderSheet.None
+        tilePanel = null
     } else if (ConnectivityFolderExpansion.expanded) {
         showingMedia = false
         sliderSheet = PenguinSliderSheet.None
+        tilePanel = null
     } else if (PenguinSliderExpansion.sheet != PenguinSliderSheet.None) {
         showingMedia = false
         sliderSheet = PenguinSliderExpansion.sheet
+        tilePanel = null
+    } else if (PenguinTilePanelExpansion.spec != null) {
+        showingMedia = false
+        sliderSheet = PenguinSliderSheet.None
+        tilePanel = PenguinTilePanelExpansion.spec
     }
 
     Box(Modifier.fillMaxWidth()) {
@@ -636,7 +645,10 @@ private fun ExpandedSheet(
                   { panelBlurAlpha() * (progress() * 1.6f).coerceIn(0f, 1f) }
               }
           CompositionLocalProvider(LocalGlassBlurAlpha provides sheetBlurAlpha) {
-            if (sliderSheet != PenguinSliderSheet.None) {
+            val panelSpec = tilePanel
+            if (panelSpec != null) {
+                PenguinTilePanelContent(panelSpec)
+            } else if (sliderSheet != PenguinSliderSheet.None) {
                 PenguinSliderSheetContent(sliderSheet)
             } else if (showingMedia) {
                 if (mediaShown) {
@@ -699,12 +711,14 @@ private fun ContentScope.rememberCardGlass(base: () -> Float, key: ElementKey?):
 internal fun penguinExpansionOpen(): Boolean =
     ConnectivityFolderExpansion.expanded ||
         PenguinMediaExpansion.expanded ||
-        PenguinSliderExpansion.sheet != PenguinSliderSheet.None
+        PenguinSliderExpansion.sheet != PenguinSliderSheet.None ||
+        PenguinTilePanelExpansion.spec != null
 
 internal fun closeExpansions() {
     ConnectivityFolderExpansion.expanded = false
     PenguinMediaExpansion.expanded = false
     PenguinSliderExpansion.sheet = PenguinSliderSheet.None
+    PenguinTilePanelExpansion.spec = null
 }
 
 @Composable
@@ -840,12 +854,27 @@ internal fun ContentScope.GridItemContent(
                             )
                         }
                 } else {
-                    TileGrid(
-                        viewModel = viewModel.tileGridViewModel,
-                        includeSpecs = listOf(item.spec),
-                        columnsOverride = item.w,
-                        listening = listening,
-                    )
+                    val tile: @Composable () -> Unit = {
+                        TileGrid(
+                            viewModel = viewModel.tileGridViewModel,
+                            includeSpecs = listOf(item.spec),
+                            columnsOverride = item.w,
+                            listening = listening,
+                        )
+                    }
+                    // An app tile with a panel opens it on a long press, like the sliders.
+                    if (!preview && rememberTilePanel(item.spec.spec) != null) {
+                        TilePanelLongPress(
+                            onLongPress = {
+                                open()
+                                PenguinTilePanelExpansion.spec = item.spec.spec
+                                expandRequest?.invoke()
+                            },
+                            content = tile,
+                        )
+                    } else {
+                        tile()
+                    }
                 }
         }
     }
