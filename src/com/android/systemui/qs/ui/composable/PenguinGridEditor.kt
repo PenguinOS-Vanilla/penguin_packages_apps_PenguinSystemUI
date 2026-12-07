@@ -109,6 +109,8 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -354,25 +356,9 @@ private fun ContentScope.PenguinGridEditorContent(
                 adding = true
             }
             Spacer(Modifier.weight(1f))
-            Text(
-                text = stringResource(R.string.penguin_cc_reset),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.titleSmall,
-                modifier =
-                    Modifier.clip(RoundedCornerShape(12.dp))
-                        .clickable {
-                            Settings.Secure.putString(resolver, flavor.setting, null)
-                        }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-            )
-            Text(
-                text = stringResource(R.string.quick_settings_done),
-                color = MaterialTheme.colorScheme.primary,
-                style = MaterialTheme.typography.titleSmall,
-                modifier =
-                    Modifier.clip(RoundedCornerShape(12.dp))
-                        .clickable { editViewModel.stopEditing() }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+            EditorResetDone(
+                onReset = { Settings.Secure.putString(resolver, flavor.setting, null) },
+                onDone = { editViewModel.stopEditing() },
             )
         }
         Spacer(Modifier.height(12.dp))
@@ -1294,24 +1280,7 @@ private fun OneUiEditorHeader(onReset: () -> Unit, onDone: () -> Unit, modifier:
                 }
             }
             Spacer(Modifier.weight(1f))
-            Text(
-                text = stringResource(R.string.penguin_cc_reset),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                style = MaterialTheme.typography.titleSmall,
-                modifier =
-                    Modifier.clip(CircleShape)
-                        .clickable(onClick = onReset)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-            )
-            Text(
-                text = stringResource(R.string.quick_settings_done),
-                color = MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.titleSmall,
-                modifier =
-                    Modifier.clip(CircleShape)
-                        .clickable(onClick = onDone)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-            )
+            EditorResetDone(onReset = onReset, onDone = onDone)
         }
         Text(
             text = stringResource(R.string.penguin_oneui_edit_hint),
@@ -1350,6 +1319,36 @@ private fun Badge(
             modifier = Modifier.size(16.dp).rotate(rotation),
         )
     }
+}
+
+/** Edit mode actions as in stock: Reset as text, Done as a filled pill. */
+@Composable
+private fun EditorResetDone(onReset: () -> Unit, onDone: () -> Unit) {
+    val label = MaterialTheme.typography.titleSmall
+    Text(
+        text = stringResource(R.string.penguin_cc_reset),
+        color = MaterialTheme.colorScheme.onSurface,
+        style = label.copy(shadow = Shadow(Color.Black.copy(alpha = 0.35f), blurRadius = 8f)),
+        modifier =
+            Modifier.heightIn(min = 40.dp)
+                .clip(CircleShape)
+                .clickable(onClick = onReset)
+                .wrapContentHeight(Alignment.CenterVertically)
+                .padding(horizontal = 12.dp),
+    )
+    Spacer(Modifier.width(4.dp))
+    Text(
+        text = stringResource(R.string.quick_settings_done),
+        color = MaterialTheme.colorScheme.onSurface,
+        style = label,
+        modifier =
+            Modifier.heightIn(min = 40.dp)
+                .clip(CircleShape)
+                .background(editorGlass(0.85f))
+                .clickable(onClick = onDone)
+                .wrapContentHeight(Alignment.CenterVertically)
+                .padding(horizontal = 20.dp),
+    )
 }
 
 @Composable
