@@ -61,7 +61,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
-import com.android.systemui.Dependency
 import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.qs.composefragment.glassSurface
 import com.android.systemui.qs.shared.style.glassRim
@@ -89,6 +88,9 @@ object TilePanels {
     const val KEY_SETTINGS = "settings"
     const val KEY_SECTION = "section"
     const val KEY_ITEM = "item"
+
+    /** Set by the QS panels host, which Dagger builds with SystemUI. */
+    var activityStarter: ActivityStarter? = null
 
     private const val TAG = "PenguinTilePanels"
     private val authorities = ConcurrentHashMap<String, String>()
@@ -306,8 +308,8 @@ internal fun PenguinTilePanelContent(spec: String) {
                     .background(Color.White.copy(alpha = 0.16f))
                     .clickable {
                         closeExpansions()
-                        Dependency.get(ActivityStarter::class.java)
-                            .postStartActivityDismissingKeyguard(settings)
+                        TilePanels.activityStarter
+                            ?.postStartActivityDismissingKeyguard(settings, null)
                     }
                     .padding(horizontal = 24.dp, vertical = 12.dp)
             ) {

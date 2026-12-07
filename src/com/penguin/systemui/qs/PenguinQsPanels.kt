@@ -19,6 +19,7 @@ import com.android.systemui.penguin.LocalQsPanels
 import com.android.systemui.penguin.QsEditMode
 import com.android.systemui.penguin.QsPanels
 import com.android.systemui.penguin.QsTileStyle
+import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.qs.composefragment.ConnectivityFolderExpansion
 import com.android.systemui.qs.panels.ui.compose.StyledQsEditMode
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.styledQsTileStyle
@@ -42,6 +43,7 @@ import com.android.systemui.qs.ui.composable.StyledOverlayBody
 import com.android.systemui.qs.ui.composable.StyledOverlayEditor
 import com.android.systemui.qs.ui.composable.StyledOverlayHost
 import com.android.systemui.qs.ui.composable.StyledQuickSettingsContent
+import com.android.systemui.qs.ui.composable.TilePanels
 import com.android.systemui.qs.ui.composable.closeExpansions
 import com.android.systemui.qs.ui.composable.controlCentreTopShown
 import com.android.systemui.qs.ui.composable.compactPanelWidth
@@ -61,10 +63,12 @@ constructor(
     styleRepository: QsPanelStyleRepository,
     private val shadeAnimationInteractor: ShadeAnimationInteractor,
     private val shadeInteractor: ShadeInteractor,
+    activityStarter: ActivityStarter,
 ) : QsPanels {
 
     init {
         PenguinQsStyle.repository = styleRepository
+        TilePanels.activityStarter = activityStarter
     }
 
     @Composable
