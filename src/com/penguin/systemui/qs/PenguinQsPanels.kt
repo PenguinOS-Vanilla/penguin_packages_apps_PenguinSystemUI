@@ -20,7 +20,6 @@ import com.android.systemui.penguin.QsEditMode
 import com.android.systemui.penguin.QsPanels
 import com.android.systemui.penguin.QsTileStyle
 import com.android.systemui.plugins.ActivityStarter
-import com.android.systemui.qs.composefragment.ConnectivityFolderExpansion
 import com.android.systemui.qs.panels.ui.compose.StyledQsEditMode
 import com.android.systemui.qs.panels.ui.compose.infinitegrid.styledQsTileStyle
 import com.android.systemui.qs.panels.ui.compose.toolbar.EditModeButton
@@ -36,9 +35,6 @@ import com.android.systemui.qs.shared.ui.QuickSettings
 import com.android.systemui.qs.ui.composable.ControlCentreTop
 import com.android.systemui.qs.ui.composable.LocalPenguinQsArrival
 import com.android.systemui.qs.ui.composable.LocalQsHostTransition
-import com.android.systemui.qs.ui.composable.PenguinMediaExpansion
-import com.android.systemui.qs.ui.composable.PenguinSliderExpansion
-import com.android.systemui.qs.ui.composable.PenguinSliderSheet
 import com.android.systemui.qs.ui.composable.StyledOverlayBody
 import com.android.systemui.qs.ui.composable.StyledOverlayEditor
 import com.android.systemui.qs.ui.composable.StyledOverlayHost
@@ -49,6 +45,7 @@ import com.android.systemui.qs.ui.composable.controlCentreTopShown
 import com.android.systemui.qs.ui.composable.compactPanelWidth
 import com.android.systemui.qs.ui.composable.controlCentreWide
 import com.android.systemui.qs.ui.composable.largeScreenControlCentre
+import com.android.systemui.qs.ui.composable.penguinExpansionOpen
 import com.android.systemui.qs.ui.composable.qsHostTransition
 import com.android.systemui.qs.ui.viewmodel.QuickSettingsContainerViewModel
 import com.android.systemui.shade.domain.interactor.ShadeAnimationInteractor
@@ -191,10 +188,7 @@ constructor(
         viewModel.panelStyle == QsPanelStyle.ColorOs
 
     override fun onScrimClicked(): Boolean {
-        val open =
-            ConnectivityFolderExpansion.expanded ||
-                PenguinMediaExpansion.expanded ||
-                PenguinSliderExpansion.sheet != PenguinSliderSheet.None
+        val open = penguinExpansionOpen()
         if (open) closeExpansions()
         return open
     }
