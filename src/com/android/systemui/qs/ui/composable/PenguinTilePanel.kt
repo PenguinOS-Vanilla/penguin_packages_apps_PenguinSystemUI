@@ -29,10 +29,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -267,7 +265,6 @@ internal fun PenguinTilePanelContent(spec: String) {
                 .clip(RoundedCornerShape(PanelCorner))
                 .background(glassSurface())
                 .glassRim(RoundedCornerShape(PanelCorner))
-                .verticalScroll(rememberScrollState())
                 .padding(vertical = 24.dp, horizontal = 16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
