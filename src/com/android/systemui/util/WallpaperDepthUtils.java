@@ -30,6 +30,7 @@ import android.graphics.Canvas;
 import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Rect;
+import android.graphics.Path;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.os.AsyncTask;
@@ -41,6 +42,7 @@ import android.os.RemoteException;
 import android.os.UserHandle;
 import android.util.DisplayMetrics;
 import android.util.Log;
+import android.util.ArrayMap;
 import android.util.MathUtils;
 import android.view.IWallpaperZoomListener;
 import android.view.View;
@@ -132,6 +134,9 @@ public class WallpaperDepthUtils implements DepthSubject {
     private int mBottomInsetDp = DEFAULT_BOTTOM_INSET_DP;
 
     private volatile Rect mMediaCardBounds;
+    // Window bounds of the lock screen clocks; the subject is drawn only inside them.
+    private final ArrayMap<Object, Rect> mClockBounds = new ArrayMap<>();
+    private final Path mClockClip = new Path();
 
     private WallpaperDepthUtils(Context context, Lazy<ScrimController> scrimControllerLazy) {
         mContext = context.getApplicationContext();
@@ -157,16 +162,28 @@ public class WallpaperDepthUtils implements DepthSubject {
             @Override
             public void draw(Canvas canvas) {
                 final Rect card = mMediaCardBounds;
-                if (card == null) {
+                if (card == null && mClockBounds.isEmpty()) {
                     super.draw(canvas);
                     return;
                 }
-                // Leave the lockscreen media card uncovered; the subject still
-                // overlaps the clock above it
                 getLocationInWindow(mLoc);
                 canvas.save();
-                canvas.clipOutRect(card.left - mLoc[0], card.top - mLoc[1],
-                        card.right - mLoc[0], card.bottom - mLoc[1]);
+                if (!mClockBounds.isEmpty()) {
+                    // Only over the clock: elsewhere the subject would cover the media card,
+                    // the lock icon and the other lock screen items
+                    mClockClip.rewind();
+                    for (int i = 0; i < mClockBounds.size(); i++) {
+                        Rect clock = mClockBounds.valueAt(i);
+                        mClockClip.addRect(clock.left - mLoc[0], clock.top - mLoc[1],
+                                clock.right - mLoc[0], clock.bottom - mLoc[1], Path.Direction.CW);
+                    }
+                    canvas.clipPath(mClockClip);
+                }
+                if (card != null) {
+                    // Leave the lockscreen media card uncovered
+                    canvas.clipOutRect(card.left - mLoc[0], card.top - mLoc[1],
+                            card.right - mLoc[0], card.bottom - mLoc[1]);
+                }
                 super.draw(canvas);
                 canvas.restore();
             }
@@ -318,6 +335,18 @@ public class WallpaperDepthUtils implements DepthSubject {
         clearDepthWallpaper();
         updateWallpaperZoomListener();
         mTunerService.setValue(WALLPAPER_DEPTH_KEY, (String) null);
+    }
+
+    @Override
+    public void setClockBounds(Object owner, Rect bounds) {
+        final Rect old = mClockBounds.get(owner);
+        if (Objects.equals(old, bounds)) return;
+        if (bounds == null || bounds.isEmpty()) {
+            if (mClockBounds.remove(owner) == null) return;
+        } else {
+            mClockBounds.put(owner, new Rect(bounds));
+        }
+        mLockScreenSubject.invalidate();
     }
 
     @Override

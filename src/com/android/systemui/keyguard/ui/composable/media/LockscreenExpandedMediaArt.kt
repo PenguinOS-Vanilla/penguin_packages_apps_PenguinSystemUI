@@ -51,6 +51,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.TileMode
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -62,16 +63,22 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.core.graphics.drawable.toBitmap
+import com.android.systemui.common.shared.model.Icon as CommonIcon
+import com.android.systemui.keyguard.ui.view.ClockGlassWallpaper
 import com.android.systemui.penguin.CosFeature
 import com.android.systemui.penguin.DepthSubject
 import com.android.systemui.penguin.LockscreenStack
 import com.android.systemui.penguin.rememberCosFeature
 import java.io.File
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 
 private val CoveredBlur = 40.dp
 private const val ART_FADE_MS = 250
@@ -200,6 +207,24 @@ fun LockscreenExpandedMediaArt(
             cover = MotionArt.findCover(context, track.first, track.second)?.asImageBitmap()
         }
     }
+    // The glass clock is filled with the artwork while it covers the lock wallpaper.
+    LaunchedEffect(Unit) {
+        snapshotFlow {
+                if (state.fraction > 0f || state.nowBarShowsArt) state.artwork to cover else null
+            }
+            .distinctUntilChanged()
+            .collectLatest { shown ->
+                val bitmap =
+                    shown?.let { (icon, full) ->
+                        full?.asAndroidBitmap()
+                            ?: withContext(Dispatchers.IO) {
+                                (icon as? CommonIcon.Loaded)?.drawable?.toBitmap()
+                            }
+                    }
+                ClockGlassWallpaper.setArtwork(context, bitmap)
+            }
+    }
+    DisposableEffect(Unit) { onDispose { ClockGlassWallpaper.setArtwork(context, null) } }
     val coverAlpha by animateFloatAsState(if (tallRendering) 0f else 1f, label = "cover")
     // Folding in from the compact player, the artwork fades in with the pill.
     val reveal = {
