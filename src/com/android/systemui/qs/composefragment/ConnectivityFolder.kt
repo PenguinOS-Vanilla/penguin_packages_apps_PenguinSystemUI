@@ -752,6 +752,9 @@ internal fun Context.folderIcon(icon: IconProvider): Icon {
     return icon.icon?.let {
         if (it is QSTileImpl.ResourceIcon) {
             Icon.Resource(it.resId, null)
+        } else if (it is QSTileImpl.DrawableIconWithRes) {
+            // Bluetooth's icons are animated; drawn as loaded they stop on their first frame.
+            Icon.Resource(it.resourceId, null)
         } else {
             Icon.Loaded(it.getDrawable(this), null)
         }

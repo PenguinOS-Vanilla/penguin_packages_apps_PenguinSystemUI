@@ -31,6 +31,7 @@ import android.graphics.Matrix;
 import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.Path;
+import android.graphics.RectF;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.os.AsyncTask;
@@ -55,6 +56,7 @@ import com.android.systemui.Dependency;
 import com.android.systemui.broadcast.BroadcastDispatcher;
 import com.android.systemui.media.MediaViewController;
 import com.android.systemui.penguin.DepthSubject;
+import com.android.systemui.qs.shared.style.GlassBackdrop;
 import com.android.systemui.settings.UserTracker;
 import com.android.systemui.statusbar.phone.ScrimController;
 import com.android.systemui.statusbar.phone.ScrimState;
@@ -137,6 +139,10 @@ public class WallpaperDepthUtils implements DepthSubject {
     // Window bounds of the lock screen clocks; the subject is drawn only inside them.
     private final ArrayMap<Object, Rect> mClockBounds = new ArrayMap<>();
     private final Path mClockClip = new Path();
+    private final Path mGlassHoles = new Path();
+    private final RectF mGlassHole = new RectF();
+    private final Matrix mGlassMatrix = new Matrix();
+    private final int[] mGlassParentLoc = new int[2];
 
     private WallpaperDepthUtils(Context context, Lazy<ScrimController> scrimControllerLazy) {
         mContext = context.getApplicationContext();
@@ -147,6 +153,20 @@ public class WallpaperDepthUtils implements DepthSubject {
         mFloatingMotion = new FloatingDepthMotion(mContext);
 
         mLockScreenBackground = new FrameLayout(mContext) {
+            @Override
+            public void draw(Canvas canvas) {
+                canvas.save();
+                clipOutGlass(this, canvas);
+                super.draw(canvas);
+                canvas.restore();
+            }
+
+            @Override
+            public void setVisibility(int visibility) {
+                super.setVisibility(visibility);
+                GlassBackdrop.setWallpaperCopy(visibility == View.VISIBLE);
+            }
+
             @Override
             protected void onLayout(boolean changed, int left, int top, int right, int bottom) {
                 super.onLayout(changed, left, top, right, bottom);
@@ -162,12 +182,14 @@ public class WallpaperDepthUtils implements DepthSubject {
             @Override
             public void draw(Canvas canvas) {
                 final Rect card = mMediaCardBounds;
-                if (card == null && mClockBounds.isEmpty()) {
+                if (card == null && mClockBounds.isEmpty()
+                        && GlassBackdrop.INSTANCE.getRegions().isEmpty()) {
                     super.draw(canvas);
                     return;
                 }
                 getLocationInWindow(mLoc);
                 canvas.save();
+                clipOutGlass(this, canvas);
                 if (!mClockBounds.isEmpty()) {
                     // Only over the clock: elsewhere the subject would cover the media card,
                     // the lock icon and the other lock screen items
@@ -232,7 +254,38 @@ public class WallpaperDepthUtils implements DepthSubject {
         mLockScreenSubject.setLayoutParams(new FrameLayout.LayoutParams(-1, -1));
         // Make view non-interactive so touches pass through to notifications
         setNonInteractive(mLockScreenSubject);
+        GlassBackdrop.addListener(() -> {
+            mLockScreenBackground.invalidate();
+            mLockScreenSubject.invalidate();
+        });
         registerTunable();
+    }
+
+    /**
+     * Leaves the glass regions (notification cards, shortcuts) undrawn, so their window blur of
+     * the real wallpaper behind the window shows instead of this sharp copy.
+     */
+    private void clipOutGlass(View view, Canvas canvas) {
+        if (GlassBackdrop.INSTANCE.getRegions().isEmpty()
+                || !(view.getParent() instanceof View parent)) {
+            return;
+        }
+        parent.getLocationInWindow(mGlassParentLoc);
+        // The views are scaled with the wallpaper zoom.
+        view.getMatrix().invert(mGlassMatrix);
+        mGlassHoles.rewind();
+        for (GlassBackdrop.Region region : GlassBackdrop.INSTANCE.getRegions().values()) {
+            if (region.liveAlpha() <= 0f) continue;
+            final androidx.compose.ui.geometry.Rect b = region.liveBounds();
+            final float dx = mGlassParentLoc[0] + view.getLeft();
+            final float dy = mGlassParentLoc[1] + view.getTop();
+            mGlassHole.set(b.getLeft() - dx, b.getTop() - dy, b.getRight() - dx,
+                    b.getBottom() - dy);
+            mGlassMatrix.mapRect(mGlassHole);
+            final float corner = mGlassMatrix.mapRadius(region.getCorner());
+            mGlassHoles.addRoundRect(mGlassHole, corner, corner, Path.Direction.CW);
+        }
+        canvas.clipOutPath(mGlassHoles);
     }
 
     private static void setNonInteractive(View view) {
