@@ -52,6 +52,7 @@ import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -221,23 +222,30 @@ private fun current(
         usage,
     )
 
+/**
+ * The folder's order, shared by every place that draws it. QQS and QS are separate compositions:
+ * each keeping its own copy made the tiles jump when the expanded panel took over from QQS.
+ */
+private object FolderOrder {
+    var specs by mutableStateOf<Pair<List<String>, List<String>>?>(null)
+}
+
 @Composable
 private fun folderSpecs(): Pair<List<String>, List<String>> {
     val resolver = LocalContext.current.contentResolver
-    // Usage is read once per showing: re-sorting on every tap moved the tiles under the finger.
-    // The new counts apply the next time the panel is shown.
+    // Usage is applied only while the panel is hidden: re-sorting on every tap moved the tiles
+    // under the finger, and re-sorting while shown moved them between QQS and QS.
     val shown =
         LocalLifecycleOwner.current.lifecycle.currentStateAsState().value
             .isAtLeast(Lifecycle.State.STARTED)
-    val usage = remember(resolver, shown) { readUsage(resolver) }
-    var specs by remember {
-        mutableStateOf(current(resolver, usage))
+    LaunchedEffect(resolver, shown) {
+        if (!shown || FolderOrder.specs == null) FolderOrder.specs = current(resolver)
     }
     DisposableEffect(resolver) {
         val observer =
             object : ContentObserver(Handler(Looper.getMainLooper())) {
                 override fun onChange(selfChange: Boolean) {
-                    specs = current(resolver, usage)
+                    FolderOrder.specs = current(resolver)
                 }
             }
         listOf(SETTING_QS_FOLDER_LARGE, SETTING_QS_FOLDER_SMALL).forEach {
@@ -245,7 +253,7 @@ private fun folderSpecs(): Pair<List<String>, List<String>> {
         }
         onDispose { resolver.unregisterContentObserver(observer) }
     }
-    return specs
+    return FolderOrder.specs ?: current(resolver)
 }
 
 private val LargeCircle = 56.dp
