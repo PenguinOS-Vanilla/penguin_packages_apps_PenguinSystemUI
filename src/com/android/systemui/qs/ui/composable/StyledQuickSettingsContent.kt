@@ -463,9 +463,9 @@ private fun ContentScope.ColorOsQuickSettingsContent(
     }
     val sheetShowing = sheetOpen || sheetProgress.value > 0.01f
     BackHandler(enabled = sheetOpen) { closeExpansions() }
-    LaunchedEffect(transition) {
-        snapshotFlow { transition.leaving }.collect { if (it) closeExpansions() }
-    }
+    // Leaves with the panel and closes once it is gone, like the Penguin grid's sheets.
+    val panelVisible = isAlwaysComposedContentVisible()
+    LaunchedEffect(panelVisible) { if (!panelVisible) closeExpansions() }
     val outerGlass = LocalGlassBlurAlpha.current
     val panelGlass = remember(outerGlass) { { outerGlass() * (1f - sheetProgress.value) } }
     val sheetGlass =

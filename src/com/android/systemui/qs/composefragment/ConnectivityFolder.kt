@@ -52,7 +52,11 @@ import androidx.lifecycle.compose.currentStateAsState
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.animation.graphics.res.animatedVectorResource
+import androidx.compose.animation.graphics.res.rememberAnimatedVectorPainter
+import androidx.compose.animation.graphics.vector.AnimatedImageVector
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
@@ -495,7 +499,7 @@ private fun FolderBigCard(tile: TileViewModel, fill: Boolean = false) {
             modifier = Modifier.size(disc).clip(CircleShape).background(folderBackground(active, tile.spec.spec)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon = icon, tint = folderForeground(active, tile.spec.spec), modifier = Modifier.size(disc / 2))
+            FolderGlyph(icon = icon, tint = folderForeground(active, tile.spec.spec), modifier = Modifier.size(disc / 2))
         }
     }
     if (fill) {
@@ -596,11 +600,11 @@ private fun FolderCircle(tile: TileViewModel, diameter: Dp) {
         val tint = folderForeground(active, tile.spec.spec)
         val usage = rememberTileDataUsage(uiState.secondaryLabel)
         if (usage == null) {
-            Icon(icon = icon, tint = tint, modifier = Modifier.size(diameter / 2))
+            FolderGlyph(icon = icon, tint = tint, modifier = Modifier.size(diameter / 2))
         } else {
             // The circles have no labels, so Wi-Fi and mobile data show the day's usage here.
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Icon(icon = icon, tint = tint, modifier = Modifier.size(diameter * 0.4f))
+                FolderGlyph(icon = icon, tint = tint, modifier = Modifier.size(diameter * 0.4f))
                 TileDataUsageCaption(usage, tint, diameter * 0.64f)
             }
         }
@@ -639,7 +643,7 @@ private fun SmallDot(tile: TileViewModel, diameter: Dp) {
         modifier = Modifier.size(diameter).clip(CircleShape).background(folderBackground(active, tile.spec.spec)),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon = icon, tint = folderForeground(active, tile.spec.spec), modifier = Modifier.size(diameter / 2))
+        FolderGlyph(icon = icon, tint = folderForeground(active, tile.spec.spec), modifier = Modifier.size(diameter / 2))
     }
 }
 
@@ -667,7 +671,7 @@ private fun FolderRow(tile: TileViewModel) {
                 Modifier.size(disc).clip(CircleShape).background(folderBackground(active, tile.spec.spec)),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(icon = icon, tint = folderForeground(active, tile.spec.spec), modifier = Modifier.size(disc / 2))
+            FolderGlyph(icon = icon, tint = folderForeground(active, tile.spec.spec), modifier = Modifier.size(disc / 2))
         }
         FolderLabels(uiState, active, Modifier.fillMaxWidth())
     }
@@ -709,6 +713,39 @@ internal fun rememberTileState(tile: TileViewModel): Pair<TileUiState, Icon> {
         }
     val icon = context.folderIcon(state.second)
     return state.first to if (liquidGlassOn) LiquidGlassGlyphs.swap(tile.spec.spec, icon) else icon
+}
+
+/**
+ * A tile glyph. Animated tile icons (Bluetooth's buds, ...) are drawn at their end state like the
+ * stock tiles; drawn as a still image they show their first frame, e.g. Bluetooth always connected.
+ */
+@Composable
+private fun FolderGlyph(icon: Icon, tint: Color, modifier: Modifier) {
+    val context = LocalContext.current
+    val resId = (icon as? Icon.Resource)?.resId
+    val animated =
+        resId != null &&
+            remember(resId) {
+                runCatching {
+                        context.getDrawable(resId) is android.graphics.drawable.AnimatedVectorDrawable
+                    }
+                    .getOrDefault(false)
+            }
+    if (resId == null || !animated) {
+        Icon(icon = icon, tint = tint, modifier = modifier)
+        return
+    }
+    val image = AnimatedImageVector.animatedVectorResource(id = resId)
+    key(resId) {
+        var atEnd by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) { atEnd = true }
+        androidx.compose.material3.Icon(
+            painter = rememberAnimatedVectorPainter(animatedImageVector = image, atEnd = atEnd),
+            contentDescription = null,
+            tint = tint,
+            modifier = modifier,
+        )
+    }
 }
 
 internal fun Context.folderIcon(icon: IconProvider): Icon {

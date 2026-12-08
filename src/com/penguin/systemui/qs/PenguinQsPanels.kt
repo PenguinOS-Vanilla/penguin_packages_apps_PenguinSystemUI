@@ -34,6 +34,7 @@ import com.android.systemui.qs.shared.style.panelStyle
 import com.android.systemui.qs.shared.ui.QuickSettings
 import com.android.systemui.qs.ui.composable.ControlCentreTop
 import com.android.systemui.qs.ui.composable.LocalPenguinQsArrival
+import com.android.systemui.qs.ui.composable.LocalPanelGlassUnfaded
 import com.android.systemui.qs.ui.composable.LocalQsHostTransition
 import com.android.systemui.qs.ui.composable.StyledOverlayBody
 import com.android.systemui.qs.ui.composable.StyledOverlayEditor
@@ -211,7 +212,12 @@ constructor(
         val fade = remember(outer) {
             { outer() * (QuickSettings.Elements.QuickSettingsContent.currentAlpha() ?: 1f) }
         }
-        CompositionLocalProvider(LocalGlassBlurAlpha provides fade) { content() }
+        CompositionLocalProvider(
+            LocalGlassBlurAlpha provides fade,
+            LocalPanelGlassUnfaded provides outer,
+        ) {
+            content()
+        }
     }
 
     @Composable

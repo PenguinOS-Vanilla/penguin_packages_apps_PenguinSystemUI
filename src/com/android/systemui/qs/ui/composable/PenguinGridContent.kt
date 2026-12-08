@@ -89,6 +89,8 @@ import com.android.compose.animation.scene.ContentScope
 import kotlin.math.roundToInt
 import com.android.compose.animation.scene.OverlayKey
 import com.android.systemui.scene.shared.model.Overlays
+import com.android.systemui.scene.shared.model.Scenes
+import com.android.compose.animation.scene.content.state.TransitionState
 import com.android.compose.animation.scene.ElementKey
 import com.android.compose.gesture.gesturesDisabled
 import com.android.compose.modifiers.thenIf
@@ -409,9 +411,10 @@ private fun ContentScope.PenguinGridPages(
     val panelVisible = isAlwaysComposedContentVisible()
     val own = qsHostTransition()
     val host = LocalQsHostTransition.current ?: own
-    LaunchedEffect(panelVisible, host.leaving) {
-        if (!panelVisible || host.leaving) closeExpansions()
-    }
+    // An open folder or sheet leaves with the panel (a home swipe, a collapse) and closes once
+    // the panel is gone; closing it as the panel starts to leave cross-faded the grid back in
+    // over the app.
+    LaunchedEffect(panelVisible) { if (!panelVisible) closeExpansions() }
 
     var listening by remember { mutableStateOf(false) }
     LifecycleStartEffect(Unit) {
@@ -495,6 +498,13 @@ private fun ContentScope.PenguinGridPages(
         val panelBlurAlpha = LocalGlassBlurAlpha.current
         val gridBlurAlpha =
             remember(panelBlurAlpha) { { panelBlurAlpha() * (1f - progress.value) } }
+        // A card shared with the shade is drawn once, at its moving place; its glass must not
+        // wait for the grid to fade in, or it loses its blur halfway through the switch.
+        val unfadedGlass = LocalPanelGlassUnfaded.current
+        val sharedCardGlass =
+            remember(unfadedGlass, gridBlurAlpha) {
+                unfadedGlass?.let { { it() * (1f - progress.value) } } ?: gridBlurAlpha
+            }
         val arrival = LocalPenguinQsArrival.current
         val arrivingGlass =
             remember(gridBlurAlpha, arrival) {
@@ -538,7 +548,8 @@ private fun ContentScope.PenguinGridPages(
                 val cardKey = if (page == 0) penguinCardKey(item) else null
                 val baseGlass = if (combined && !inQqs) arrivingGlass else gridBlurAlpha
                 CompositionLocalProvider(
-                    LocalGlassBlurAlpha provides rememberCardGlass(baseGlass, cardKey)
+                    LocalGlassBlurAlpha provides
+                        rememberSharedCardGlass(sharedCardGlass, baseGlass, cardKey)
                 ) {
                 GridItemContent(
                     viewModel = viewModel,
@@ -714,6 +725,36 @@ private fun ContentScope.rememberCardGlass(base: () -> Float, key: ElementKey?):
     remember(base, key) {
         if (key == null) base else { { base() * (key.currentAlpha() ?: 1f) } }
     }
+
+/** The panel's glass alpha before it is faded with the grid content, if a panel provides it. */
+internal val LocalPanelGlassUnfaded = compositionLocalOf<(() -> Float)?> { null }
+
+/**
+ * Like [rememberCardGlass], but while the shade and QS share this card (one copy drawn at its
+ * moving place) its glass follows [shared] instead of the grid's fade.
+ */
+@Composable
+private fun ContentScope.rememberSharedCardGlass(
+    shared: () -> Float,
+    base: () -> Float,
+    key: ElementKey?,
+): () -> Float {
+    val state = layoutState
+    return remember(shared, base, key, state) {
+        if (key == null) base
+        else {
+            {
+                val t = state.transitionState as? TransitionState.Transition
+                val sharing =
+                    t != null &&
+                        !penguinExpansionOpen() &&
+                        ((t.fromContent == Scenes.Shade && t.toContent == Scenes.QuickSettings) ||
+                            (t.fromContent == Scenes.QuickSettings && t.toContent == Scenes.Shade))
+                (if (sharing) shared() else base()) * (key.currentAlpha() ?: 1f)
+            }
+        }
+    }
+}
 
 /** Whether the connectivity folder, the media player or a slider sheet is open over the grid. */
 internal fun penguinExpansionOpen(): Boolean =
