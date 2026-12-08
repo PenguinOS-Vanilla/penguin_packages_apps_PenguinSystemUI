@@ -73,6 +73,8 @@ import com.android.compose.theme.LocalAndroidColorScheme
 import com.android.systemui.common.shared.model.Icon
 import com.android.compose.modifiers.thenIf
 import com.android.systemui.common.ui.compose.Icon
+import com.android.systemui.penguin.TileDataUsageCaption
+import com.android.systemui.penguin.rememberTileDataUsage
 import com.android.systemui.plugins.qs.QSTile
 import com.android.systemui.qs.flags.QsDetailedView
 import com.android.systemui.qs.panels.ui.compose.TileListener
@@ -591,7 +593,17 @@ private fun FolderCircle(tile: TileViewModel, diameter: Dp) {
                 .folderTileClickable(tile, uiState),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(icon = icon, tint = folderForeground(active, tile.spec.spec), modifier = Modifier.size(diameter / 2))
+        val tint = folderForeground(active, tile.spec.spec)
+        val usage = rememberTileDataUsage(uiState.secondaryLabel)
+        if (usage == null) {
+            Icon(icon = icon, tint = tint, modifier = Modifier.size(diameter / 2))
+        } else {
+            // The circles have no labels, so Wi-Fi and mobile data show the day's usage here.
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(icon = icon, tint = tint, modifier = Modifier.size(diameter * 0.4f))
+                TileDataUsageCaption(usage, tint, diameter * 0.64f)
+            }
+        }
     }
 }
 
