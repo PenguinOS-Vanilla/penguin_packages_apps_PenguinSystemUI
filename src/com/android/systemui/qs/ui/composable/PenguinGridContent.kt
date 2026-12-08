@@ -747,6 +747,7 @@ private fun ContentScope.rememberSharedCardGlass(
                 val t = state.transitionState as? TransitionState.Transition
                 val sharing =
                     t != null &&
+                        key !in PenguinCrossFadeCards &&
                         !penguinExpansionOpen() &&
                         ((t.fromContent == Scenes.Shade && t.toContent == Scenes.QuickSettings) ||
                             (t.fromContent == Scenes.QuickSettings && t.toContent == Scenes.Shade))
@@ -1007,6 +1008,9 @@ private fun isModulePage(page: List<PenguinGrid.Item>): Boolean =
     page.singleOrNull()?.spec.let { it == MEDIA_SPEC || it == FOLDER_SPEC }
 
 internal val PenguinMediaElement = ElementKey("PenguinGridMedia")
+
+/** Cards the shade and QS each draw, cross-fading between them instead of sharing one copy. */
+internal val PenguinCrossFadeCards = setOf(Elements.ConnectivityFolder, PenguinMediaElement)
 
 internal fun pageIcon(page: List<PenguinGrid.Item>): ImageVector {
     val only = page.singleOrNull()

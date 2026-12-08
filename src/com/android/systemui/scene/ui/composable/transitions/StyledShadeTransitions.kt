@@ -25,7 +25,7 @@ import com.android.systemui.plugins.keyguard.ui.composable.elements.LockscreenEl
 import com.android.systemui.qs.shared.ui.QuickSettings.Elements
 import com.android.systemui.qs.shared.ui.QuickSettings.SHARED_TILE_PICKER_THRESHOLD
 import com.android.systemui.qs.shared.ui.slider.SharedSliderKey
-import com.android.systemui.qs.ui.composable.PenguinMediaElement
+import com.android.systemui.qs.ui.composable.PenguinCrossFadeCards
 import com.android.systemui.qs.ui.composable.QuickSettingsShade
 import com.android.systemui.qs.ui.composable.penguinExpansionOpen
 import com.android.systemui.scene.shared.model.Overlays
@@ -125,6 +125,11 @@ fun TransitionBuilder.styledShadeToQuickSettingsTransition(
     fractionRange(end = 0.5f) { fade(PenguinShadeCardMatcher) }
     // Opened straight into a sheet, the grid's cards fade with the shade.
     sharedElement(PenguinCardMatcher, enabled = !penguinExpansionOpen())
+    // The folder and media glass is a window blur region per copy: sharing them swaps the drawn
+    // copy mid-drag and its region flickers, so they cross-fade with the grid instead.
+    sharedElement(PenguinCrossFadeMatcher, enabled = false)
+    fractionRange(end = 0.7f) { fade(PenguinShadeModuleMatcher) }
+    anchoredTranslate(PenguinShadeModuleMatcher, Elements.GridAnchor)
     anchoredTranslate(StyledQqsTileElementMatcher, Elements.GridAnchor)
     fade(MediaCarousel)
 
@@ -175,13 +180,19 @@ fun TransitionBuilder.styledQuickSettingsToShadeTransition(
 
 private val ShadeToQsDuration = 500.milliseconds
 
-private val PenguinShadeCards =
-    setOf(
-        Elements.ConnectivityFolder,
-        PenguinMediaElement,
-        SharedSliderKey.Brightness,
-        SharedSliderKey.Volume,
-    )
+private val PenguinShadeCards = setOf(SharedSliderKey.Brightness, SharedSliderKey.Volume)
+
+private val PenguinCrossFadeMatcher =
+    object : ElementMatcher {
+        override fun matches(key: ElementKey, content: ContentKey): Boolean =
+            key in PenguinCrossFadeCards
+    }
+
+private val PenguinShadeModuleMatcher =
+    object : ElementMatcher {
+        override fun matches(key: ElementKey, content: ContentKey): Boolean =
+            content == Scenes.Shade && key in PenguinCrossFadeCards
+    }
 
 private val PenguinCardMatcher =
     object : ElementMatcher {
