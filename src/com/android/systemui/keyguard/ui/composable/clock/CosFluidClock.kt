@@ -55,6 +55,8 @@ import com.android.systemui.clocks.ClockStyle
 import com.android.systemui.dagger.SysUISingleton
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.keyguard.data.repository.InWindowLauncherUnlockAnimationRepository
+import com.android.systemui.keyguard.ui.view.CLOCK_GLASS_CLOCK_ONLY_SETTING
+import com.android.systemui.keyguard.ui.view.CLOCK_GLASS_SETTING
 import com.android.systemui.penguin.CosFeature
 import com.android.systemui.penguin.CosFeatures
 import com.android.systemui.penguin.LockscreenClockFace
@@ -106,12 +108,16 @@ constructor(
     private var lastAlpha = 0f
     private var lastTint = WHITE
     private var holdAlpha by mutableFloatStateOf(1f)
+    // With the clock glass set to the time only, the date is drawn by Extras, outside the glass.
+    private var dateApart by mutableStateOf(false)
 
     init {
         val resolver = context.contentResolver
         val read = {
             settingOn = CosFeatures.isOn(context, CosFeature.Clock)
             customStyle = Settings.Secure.getInt(resolver, ClockStyle.CLOCK_STYLE_KEY, 0)
+            dateApart = Settings.Secure.getInt(resolver, CLOCK_GLASS_SETTING, 0) != 0 &&
+                Settings.Secure.getInt(resolver, CLOCK_GLASS_CLOCK_ONLY_SETTING, 0) != 0
         }
         read()
         val observer =
@@ -124,11 +130,10 @@ constructor(
             false,
             observer,
         )
-        resolver.registerContentObserver(
-            Settings.Secure.getUriFor(ClockStyle.CLOCK_STYLE_KEY),
-            false,
-            observer,
-        )
+        for (key in listOf(ClockStyle.CLOCK_STYLE_KEY, CLOCK_GLASS_SETTING,
+                CLOCK_GLASS_CLOCK_ONLY_SETTING)) {
+            resolver.registerContentObserver(Settings.Secure.getUriFor(key), false, observer)
+        }
         val face = { defaultFace = clockRegistry.currentClockId == DEFAULT_CLOCK_ID }
         face()
         clockRegistry.registerClockChangeListener(
@@ -171,13 +176,7 @@ constructor(
                 lastPose = null
             }
         }
-        val now by
-            produceState(System.currentTimeMillis()) {
-                while (true) {
-                    value = System.currentTimeMillis()
-                    delay(60_000 - value % 60_000)
-                }
-            }
+        val now = rememberMinute()
         val tint = remember { wallpaperTint(context) }
         val launcherNow by launcherState.launcherSmartspaceState.collectAsState()
         LaunchedEffect(handedOff) {
@@ -193,20 +192,12 @@ constructor(
             DateFormat.format(if (DateFormat.is24HourFormat(context)) "HH:mm" else "hh:mm", now)
                 .toString()
         }
-        val date = remember(now) { SimpleDateFormat("d MMM EEE", Locale.getDefault()).format(Date(now)) }
+        val date = remember(now) { dateText(now) }
         val digitPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
-        val datePaint = remember {
-            Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
-                textAlign = Paint.Align.CENTER
-            }
-        }
+        val datePaint = remember { newDatePaint() }
         Canvas(Modifier.fillMaxSize()) {
-            val selected =
-                regions.values.lastOrNull { it.large && !it.bounds.isEmpty } ?:
-                    regions.values.lastOrNull { !it.bounds.isEmpty } ?: return@Canvas
+            val selected = selectedRegion() ?: return@Canvas
             val large = selected.large
-            val region = selected.bounds
             if (handedOff) {
                 val pose = lastPose ?: return@Canvas
                 val hold = holdAlpha
@@ -234,9 +225,7 @@ constructor(
             if (a <= 0f) return@Canvas
             val p = unlocking().coerceIn(0f, 1f)
 
-            val rest = restPose(region, large, time, digitPaint, density)
-            val home = landing() ?: homePose(size.width, size.height, time, digitPaint, density)
-            val pose = rest.lerp(home, FOLLOW_HAND * p)
+            val pose = pose(selected, size.width, size.height, time, digitPaint, density, p)
             val h = pose.height.roundToInt().coerceIn(1, 1000)
             val width = FluidDigits.width(time, pose.textSize)
             val bottom = pose.top + pose.textSize * FluidDigits.heightEm(pose.height)
@@ -256,21 +245,95 @@ constructor(
             lastAlpha = a
             lastTint = tint
 
-            val dateSize = with(density) { (if (large) 17.sp else 14.sp).toPx() }
-            datePaint.textSize = dateSize
-            datePaint.color = WHITE
-            datePaint.alpha = (230 * a * (1f - (p * 4f).coerceAtMost(1f))).roundToInt()
             drawIntoCanvas { canvas ->
                 val native = canvas.nativeCanvas
-                native.drawText(
-                    date,
-                    pose.left + width / 2f,
-                    pose.top - with(density) { 10.dp.toPx() },
-                    datePaint,
-                )
+                if (!dateApart) drawDate(native, date, pose, width, large, a, p, datePaint, density)
                 FluidDigits.draw(native, time, pose.left, pose.top, pose.textSize, pose.height, digitPaint)
             }
         }
+    }
+
+    @Composable
+    override fun Extras(alpha: () -> Float, unlocking: () -> Float) {
+        if (!isEnabled || !dateApart) return
+        val context = LocalContext.current
+        val density = LocalDensity.current
+        val now = rememberMinute()
+        val time = remember(now) {
+            DateFormat.format(if (DateFormat.is24HourFormat(context)) "HH:mm" else "hh:mm", now)
+                .toString()
+        }
+        val date = remember(now) { dateText(now) }
+        val digitPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+        val datePaint = remember { newDatePaint() }
+        Canvas(Modifier.fillMaxSize()) {
+            if (handedOff) return@Canvas
+            val selected = selectedRegion() ?: return@Canvas
+            val a = alpha().coerceIn(0f, 1f)
+            if (a <= 0f) return@Canvas
+            val p = unlocking().coerceIn(0f, 1f)
+            val pose = pose(selected, size.width, size.height, time, digitPaint, density, p)
+            val width = FluidDigits.width(time, pose.textSize)
+            drawIntoCanvas { canvas ->
+                drawDate(canvas.nativeCanvas, date, pose, width, selected.large, a, p, datePaint, density)
+            }
+        }
+    }
+
+    @Composable
+    private fun rememberMinute(): Long {
+        val now by
+            produceState(System.currentTimeMillis()) {
+                while (true) {
+                    value = System.currentTimeMillis()
+                    delay(60_000 - value % 60_000)
+                }
+            }
+        return now
+    }
+
+    private fun dateText(now: Long): String =
+        SimpleDateFormat("d MMM EEE", Locale.getDefault()).format(Date(now))
+
+    private fun newDatePaint() =
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
+            textAlign = Paint.Align.CENTER
+        }
+
+    private fun selectedRegion(): ClockRegion? =
+        regions.values.lastOrNull { it.large && !it.bounds.isEmpty }
+            ?: regions.values.lastOrNull { !it.bounds.isEmpty }
+
+    private fun pose(
+        selected: ClockRegion,
+        width: Float,
+        height: Float,
+        time: String,
+        paint: Paint,
+        density: Density,
+        unlocking: Float,
+    ): FluidClockPose {
+        val rest = restPose(selected.bounds, selected.large, time, paint, density)
+        val home = landing() ?: homePose(width, height, time, paint, density)
+        return rest.lerp(home, FOLLOW_HAND * unlocking)
+    }
+
+    private fun drawDate(
+        canvas: android.graphics.Canvas,
+        date: String,
+        pose: FluidClockPose,
+        width: Float,
+        large: Boolean,
+        alpha: Float,
+        unlocking: Float,
+        paint: Paint,
+        density: Density,
+    ) {
+        paint.textSize = with(density) { (if (large) 17.sp else 14.sp).toPx() }
+        paint.color = WHITE
+        paint.alpha = (230 * alpha * (1f - (unlocking * 4f).coerceAtMost(1f))).roundToInt()
+        canvas.drawText(date, pose.left + width / 2f, pose.top - with(density) { 10.dp.toPx() }, paint)
     }
 
     override fun handoff(): LockscreenClockFace.Handoff? {
