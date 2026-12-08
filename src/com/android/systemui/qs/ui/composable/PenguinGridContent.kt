@@ -177,7 +177,15 @@ fun ContentScope.PenguinQuickQuickSettings(
             LocalPenguinGridLoose provides model.loose,
             LocalPenguinExpandRequest provides onExpandRequest,
         ) {
-            val outerGlass = LocalGlassBlurAlpha.current
+            // The glass is a window blur region, so it fades with QQS as the shade closes.
+            val shadeGlass = LocalGlassBlurAlpha.current
+            val outerGlass =
+                remember(shadeGlass) {
+                    {
+                        shadeGlass() *
+                            (Elements.QuickQuickSettingsAndMedia.currentAlpha() ?: 1f)
+                    }
+                }
             ControlGrid(items, modifier = modifier.fillMaxWidth()) { item ->
                 val cardKey = penguinCardKey(item)
                 CompositionLocalProvider(
