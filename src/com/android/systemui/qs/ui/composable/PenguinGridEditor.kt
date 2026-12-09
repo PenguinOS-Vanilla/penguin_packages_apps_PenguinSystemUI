@@ -403,15 +403,22 @@ private fun ContentScope.PenguinGridEditorContent(
         } else {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val gridWidth = maxWidth - horizontalMargin * 2
-                val columnWidth = (gridWidth - gap * (PenguinGrid.COLUMNS - 1)) / PenguinGrid.COLUMNS
+                // Cells as wide as they are tall, like the panel itself; stretched to the width
+                // the sliders and tiles came out wider than outside the editor.
+                val columnWidth =
+                    minOf(rowHeight, (gridWidth - gap * (PenguinGrid.COLUMNS - 1)) / PenguinGrid.COLUMNS)
+                val gridLeft =
+                    horizontalMargin +
+                        (gridWidth - columnWidth * PenguinGrid.COLUMNS - gap * (PenguinGrid.COLUMNS - 1)) / 2
                 val metrics =
-                    remember(columnWidth, rowHeight, gap, horizontalMargin, density) {
+                    remember(columnWidth, rowHeight, gap, gridLeft, density) {
                         with(density) {
                             CellMetrics(
                             column = columnWidth.toPx(),
                             row = rowHeight.toPx(),
                             gap = gap.toPx(),
-                            left = horizontalMargin.toPx(),
+                            left = gridLeft.toPx(),
+                            top = EditTopInset.toPx(),
                             badge = BadgeZone.toPx(),
                             )
                         }
@@ -505,7 +512,7 @@ private fun ContentScope.PenguinGridEditorContent(
                         val direction =
                             when {
                                 y < edgePx -> -1
-                                y > pageHeightPx - edgePx -> 1
+                                y > pageHeightPx + metrics.top - edgePx -> 1
                                 else -> 0
                             }
                         val next = pagerState.currentPage + direction
@@ -523,7 +530,7 @@ private fun ContentScope.PenguinGridEditorContent(
 
                 Box(
                     Modifier.fillMaxWidth()
-                        .height(pageHeight)
+                        .height(pageHeight + EditTopInset)
                         .onGloballyPositioned { pageTop = it.positionInRoot().y }
                         .pointerInput(Unit) {
                             awaitEachGesture {
@@ -631,6 +638,7 @@ private fun ContentScope.PenguinGridEditorContent(
                     VerticalPager(
                         state = pagerState,
                         userScrollEnabled = activeDrag == null,
+                        pageSpacing = PenguinPageSpacing,
                         modifier = Modifier.fillMaxSize(),
                     ) { index ->
                         EditPage(
@@ -689,7 +697,7 @@ private fun ContentScope.PenguinGridEditorContent(
                             modifier =
                                 Modifier.align(Alignment.TopEnd)
                                     .offset(x = -(horizontalMargin - PageIconSize) / 2)
-                                    .padding(top = pageHeight / 2),
+                                    .padding(top = EditTopInset + pageHeight / 2),
                         )
                     }
 
@@ -829,14 +837,17 @@ private fun dropOnto(page: List<Item>, item: Item, x: Int, y: Int): List<Item> {
     return PenguinGrid.place(others + item, item, x, y)
 }
 
+private val EditTopInset = 10.dp
+
 private class CellMetrics(
     val column: Float,
     val row: Float,
     val gap: Float,
     val left: Float,
+    val top: Float,
     val badge: Float,
 ) {
-    fun origin(item: Item) = Offset(left + item.x * (column + gap), item.y * (row + gap))
+    fun origin(item: Item) = Offset(left + item.x * (column + gap), top + item.y * (row + gap))
 
     fun size(w: Int, h: Int) = Size(w * column + (w - 1) * gap, h * row + (h - 1) * gap)
 
@@ -849,7 +860,7 @@ private class CellMetrics(
 
     fun cellFor(topLeft: Offset): Pair<Int, Int> =
         ((topLeft.x - left) / (column + gap)).roundToInt().coerceIn(0, PenguinGrid.COLUMNS - 1) to
-            (topLeft.y / (row + gap)).roundToInt().coerceAtLeast(0)
+            ((topLeft.y - top) / (row + gap)).roundToInt().coerceAtLeast(0)
 
     fun hit(page: List<Item>, position: Offset, flavor: PenguinGrid.Flavor): Item? {
         val onControl =
@@ -928,7 +939,7 @@ private fun EditPage(
                         val center =
                             Offset(
                                 metrics.left + x * (metrics.column + metrics.gap) - metrics.gap / 2,
-                                y * (metrics.row + metrics.gap) - metrics.gap / 2,
+                                metrics.top + y * (metrics.row + metrics.gap) - metrics.gap / 2,
                             )
                         drawCircle(dotColor, dot, center, alpha = dots)
                     }
@@ -942,7 +953,7 @@ private fun EditPage(
                     val center =
                         Offset(
                             metrics.left + x * (metrics.column + metrics.gap) + metrics.column / 2,
-                            y * (metrics.row + metrics.gap) + metrics.row / 2,
+                            metrics.top + y * (metrics.row + metrics.gap) + metrics.row / 2,
                         )
                     drawRoundRect(
                         color = cellColor,
@@ -1004,7 +1015,14 @@ private fun EditPage(
                             }
                         )
                     } else {
-                        Box(Modifier.fillMaxSize().gesturesDisabled()) { content(item, heightDp) }
+                        Box(Modifier.fillMaxSize()) { content(item, heightDp) }
+                        // Keeps presses off the tile without consuming them: gesturesDisabled()
+                        // consumed the swipe too, so the pager only turned from the screen edge.
+                        Box(
+                            Modifier.fillMaxSize().pointerInput(Unit) {
+                                awaitPointerEventScope { while (true) awaitPointerEvent() }
+                            }
+                        )
                     }
                     if (lit > 0f) {
                         Box(
