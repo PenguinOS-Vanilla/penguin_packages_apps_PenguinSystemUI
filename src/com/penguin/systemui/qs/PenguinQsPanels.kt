@@ -197,10 +197,16 @@ constructor(
     @Composable
     private fun FadeGlassWithShade(content: @Composable () -> Unit) {
         val outer = LocalGlassBlurAlpha.current
-        val expansion = shadeInteractor.anyExpansion.collectAsState()
+        // The shade and QS add up, not their max: between the two one closes as the other opens,
+        // and the max fell to half halfway, which faded the glass out mid-swipe.
+        val shadeExpansion = shadeInteractor.shadeExpansion.collectAsState()
+        val qsExpansion = shadeInteractor.qsExpansion.collectAsState()
         val launching = shadeAnimationInteractor.isLaunchingActivity.collectAsState()
         val fade = remember(outer) {
-            { if (launching.value) 0f else outer() * ((expansion.value - 0.5f) * 2f).coerceIn(0f, 1f) }
+            {
+                val expansion = minOf(shadeExpansion.value + qsExpansion.value, 1f)
+                if (launching.value) 0f else outer() * ((expansion - 0.5f) * 2f).coerceIn(0f, 1f)
+            }
         }
         CompositionLocalProvider(LocalGlassBlurAlpha provides fade) { content() }
     }
