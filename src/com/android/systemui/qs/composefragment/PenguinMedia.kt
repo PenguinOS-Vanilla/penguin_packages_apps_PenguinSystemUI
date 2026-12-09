@@ -502,52 +502,39 @@ private fun TallMediaCard(
     height: Dp,
     dots: @Composable () -> Unit,
 ) {
-    MediaCardContainer(card, RoundedCornerShape(ArtworkCorner)) {
+    // A media page of its own: the expanded player's (iOS) layout at the page's height. The art
+    // is the largest square that fits; sized from the height alone it outgrew the card's width.
+    MediaCardContainer(card, RoundedCornerShape(ExpandedCorner)) {
         Column(
             modifier =
                 Modifier.fillMaxWidth()
                     .height(height)
-                    .clip(RoundedCornerShape(ArtworkCorner))
+                    .clip(RoundedCornerShape(ExpandedCorner))
                     .background(glassSurface())
-                    .glassRim(RoundedCornerShape(ArtworkCorner))
-                    .padding(horizontal = 20.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .glassRim(RoundedCornerShape(ExpandedCorner))
+                    .padding(ExpandedPadding),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Artwork(
-                    card.background,
-                    Modifier.fillMaxHeight().aspectRatio(1f, matchHeightConstraintsFirst = true)
-                        .clip(RoundedCornerShape(14.dp)),
-                )
-                Box(Modifier.align(Alignment.TopEnd)) { dots() }
+            BoxWithConstraints(
+                Modifier.weight(1f).fillMaxWidth(),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(Modifier.size(minOf(maxWidth, maxHeight))) {
+                    Artwork(
+                        card.background,
+                        Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)),
+                    )
+                    Box(Modifier.align(Alignment.TopEnd).padding(10.dp)) { dots() }
+                }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = card.outputSwitcherChip.text?.toString() ?: card.title,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text =
-                            if (card.outputSwitcherChip.text != null) {
-                                "${card.title} — ${card.subtitle}"
-                            } else {
-                                card.subtitle
-                            },
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        style = MaterialTheme.typography.bodyMedium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                Box(Modifier.weight(1f)) { TrackText(card, MaterialTheme.typography.titleMedium) }
                 Waveform(card)
             }
-            ScrubBar(navigation, inline = true)
-            Transport(card, navigation, ControlSize + 8.dp, ControlSize + 16.dp)
+            ScrubBar(navigation)
+            Transport(card, navigation, ControlSize + 8.dp, ExpandedPlaySize)
             MusicVolumeSlider()
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { OutputPill(card) }
         }
     }
 }
