@@ -122,6 +122,7 @@ import com.android.systemui.qs.shared.ui.slider.SharedSliderKey
 import com.android.systemui.qs.ui.viewmodel.QuickSettingsContainerViewModel
 import com.android.systemui.res.R
 import androidx.compose.foundation.shape.CircleShape
+import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.delay
@@ -464,6 +465,15 @@ private fun ContentScope.PenguinGridPages(
             }
     }
     LaunchedEffect(panelVisible) { if (!panelVisible) pagerState.scrollToPage(0) }
+    // A close that is pulled back, or a drag the shade takes over, can leave the pager between
+    // pages; the page above then sits under the pager's top edge and its first row is cut off.
+    LaunchedEffect(pagerState) {
+        snapshotFlow {
+                !pagerState.isScrollInProgress && !hostNow.leaving &&
+                    abs(pagerState.currentPageOffsetFraction) > 0.001f
+            }
+            .collect { between -> if (between) pagerState.animateScrollToPage(pagerState.currentPage) }
+    }
 
     val expanded =
         ConnectivityFolderExpansion.expanded ||
