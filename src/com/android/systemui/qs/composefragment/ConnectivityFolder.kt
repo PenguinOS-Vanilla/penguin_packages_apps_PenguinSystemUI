@@ -566,7 +566,8 @@ private fun FolderLabels(
                 style =
                     if (glass) MaterialTheme.typography.labelMedium
                     else MaterialTheme.typography.bodySmall,
-                maxLines = 1,
+                // Mobile data reads "carrier, LTE · 796 MB used"; one line cut the usage off.
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
         }
