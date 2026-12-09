@@ -306,11 +306,11 @@ private fun ContentScope.PenguinGridEditorContent(
     // The spare row to drop into is only offered while the panel can show it.
     val maxRows = penguinPanelRows()
     val spareRow = { page: List<Item> -> if (PenguinGrid.rows(page) < maxRows) 1 else 0 }
-    val pageHeight =
-        penguinPageHeight(
-            pages,
-            extraRows = if (pages.any { PenguinGrid.rows(it) >= maxRows }) 0 else 1,
-        )
+    val extraRows = if (pages.any { PenguinGrid.rows(it) >= maxRows }) 0 else 1
+    val pageHeight = penguinPageHeight(pages, extraRows = extraRows)
+    // The media player or folder on a page of its own fills it, as outside the editor; it takes
+    // no other controls, so it gets no empty slots.
+    val pageRows = maxOf((pages.maxOfOrNull { PenguinGrid.rows(it) } ?: 0) + extraRows, 4)
     val horizontalMargin = PenguinGridMargin
     val rowHeight = penguinCell()
     val gap = PenguinGridGap
@@ -642,10 +642,14 @@ private fun ContentScope.PenguinGridEditorContent(
                         modifier = Modifier.fillMaxSize(),
                     ) { index ->
                         EditPage(
-                            items = preview(index),
+                            items =
+                                preview(index).let {
+                                    if (oneUi || wideCell != null) it else fillModulePage(it, pageRows)
+                                },
                             rows =
                                 pages.getOrNull(index).orEmpty().let {
-                                    PenguinGrid.rows(it) + spareRow(it)
+                                    if (!oneUi && wideCell == null && isModulePage(it)) pageRows
+                                    else PenguinGrid.rows(it) + spareRow(it)
                                 },
                             metrics = metrics,
                             columnWidth = columnWidth,
@@ -738,6 +742,10 @@ private fun ContentScope.PenguinGridEditorContent(
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
                 if (wideCell != null) {
                     // No room under the grid in landscape: the header has the add button.
+                } else if (
+                    !oneUi && isModulePage(pages.getOrNull(pagerState.currentPage).orEmpty())
+                ) {
+                    // The media and connectivity pages take no other controls.
                 } else if (oneUi) {
                     Row(
                         modifier =

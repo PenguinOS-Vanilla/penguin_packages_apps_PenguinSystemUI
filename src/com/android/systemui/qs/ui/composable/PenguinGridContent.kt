@@ -427,7 +427,10 @@ private fun ContentScope.PenguinGridPages(
     var listening by remember { mutableStateOf(false) }
     LifecycleStartEffect(Unit) {
         listening = true
-        onStopOrDispose { listening = false }
+        onStopOrDispose {
+            listening = false
+            closeExpansions()
+        }
     }
     var interactable by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -450,6 +453,7 @@ private fun ContentScope.PenguinGridPages(
                     from = 0f
                     return@collect
                 }
+                if (progress >= 1f) closeExpansions()
                 if (from == 0f) {
                     from = pagerState.currentPage + pagerState.currentPageOffsetFraction
                     if (from == 0f) return@collect
@@ -1055,17 +1059,19 @@ private fun penguinPageFade(state: PagerState, page: Int): Float {
 // leaving the rows under it empty.
 private fun fillModulePages(pages: List<List<PenguinGrid.Item>>): List<List<PenguinGrid.Item>> {
     val rows = max(pages.maxOfOrNull { PenguinGrid.rows(it) } ?: 0, 4)
-    return pages.map { page ->
-        val only = page.singleOrNull()
-        if (only != null && isModulePage(page) && only.y == 0 && only.w == PenguinGrid.COLUMNS) {
-            listOf(only.copy(h = rows))
-        } else {
-            page
-        }
+    return pages.map { fillModulePage(it, rows) }
+}
+
+internal fun fillModulePage(page: List<PenguinGrid.Item>, rows: Int): List<PenguinGrid.Item> {
+    val only = page.singleOrNull()
+    return if (only != null && isModulePage(page) && only.y == 0 && only.w == PenguinGrid.COLUMNS) {
+        listOf(only.copy(h = rows))
+    } else {
+        page
     }
 }
 
-private fun isModulePage(page: List<PenguinGrid.Item>): Boolean =
+internal fun isModulePage(page: List<PenguinGrid.Item>): Boolean =
     page.singleOrNull()?.spec.let { it == MEDIA_SPEC || it == FOLDER_SPEC }
 
 internal val PenguinMediaElement = ElementKey("PenguinGridMedia")
