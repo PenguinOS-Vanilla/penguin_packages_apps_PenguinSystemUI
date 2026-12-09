@@ -889,7 +889,7 @@ internal fun ContentScope.GridItemContent(
                         interactive = !preview,
                         expanded = true,
                         showHeader = false,
-                        modifier = Modifier.height(height).clipToBounds(),
+                        modifier = Modifier.height(height),
                     )
                 } else {
                     ConnectivityFolder(
