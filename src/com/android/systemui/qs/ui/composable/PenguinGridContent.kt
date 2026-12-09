@@ -76,6 +76,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -85,6 +86,7 @@ import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.compose.LifecycleStartEffect
 import com.android.compose.animation.scene.ContentScope
 import kotlin.math.roundToInt
@@ -94,11 +96,14 @@ import com.android.systemui.scene.shared.model.Scenes
 import com.android.compose.animation.scene.content.state.TransitionState
 import com.android.compose.animation.scene.ElementKey
 import com.android.compose.gesture.gesturesDisabled
+import com.android.compose.modifiers.padding as dynamicPadding
 import com.android.compose.modifiers.thenIf
 import com.android.compose.theme.PlatformTheme
 import com.android.systemui.compose.modifiers.sysuiResTag
 import com.android.systemui.qs.composefragment.BrightnessLayout
 import com.android.systemui.qs.shared.style.LocalGlassBlurAlpha
+import com.android.systemui.qs.shared.style.LocalGlassClipTop
+import com.android.systemui.qs.shared.style.LocalGlassClipWindow
 import com.android.systemui.qs.shared.style.liquidGlassEnabled
 import com.android.systemui.qs.composefragment.ConnectivityFolder
 import com.android.systemui.qs.composefragment.ConnectivityFolderExpansion
@@ -514,8 +519,10 @@ private fun ContentScope.PenguinGridPages(
         Box(
             Modifier.fillMaxWidth()
                 .lunarisPagerOverflow()
+                .dynamicPadding(top = { -GridTopOverflow.roundToPx() })
                 .then(if (settled) Modifier.animateContentSize() else Modifier)
                 .lunarisPageOverflow()
+                .padding(top = GridTopOverflow)
         ) {
         val panelBlurAlpha = LocalGlassBlurAlpha.current
         val gridBlurAlpha =
@@ -535,7 +542,14 @@ private fun ContentScope.PenguinGridPages(
                     gridBlurAlpha() * minOf(arrival().coerceIn(0f, 1f), shown)
                 }
             }
-        CompositionLocalProvider(LocalGlassBlurAlpha provides gridBlurAlpha) {
+        // The tiles' glass stops where the pager really clips, not at the layouts around it.
+        val pagerWindow = remember { mutableStateOf<Rect?>(null) }
+        val pagerClip = remember { { pagerWindow.value } }
+        CompositionLocalProvider(
+            LocalGlassBlurAlpha provides gridBlurAlpha,
+            LocalGlassClipTop provides false,
+            LocalGlassClipWindow provides pagerClip,
+        ) {
         VerticalPager(
             state = pagerState,
             userScrollEnabled = !sheetShowing,
@@ -543,6 +557,11 @@ private fun ContentScope.PenguinGridPages(
             modifier =
                 Modifier.fillMaxWidth()
                     .height(pageHeight)
+                    .dynamicPadding(top = { -GridTopOverflow.roundToPx() })
+                    .onGloballyPositioned {
+                        pagerWindow.value =
+                            Rect(it.positionInWindow(), it.size.toSize())
+                    }
                     .padding(horizontal = horizontalMargin)
                     .lunarisPagerOverflow()
                     .graphicsLayer {
@@ -558,7 +577,8 @@ private fun ContentScope.PenguinGridPages(
                 pages[page],
                 columns = columns,
                 modifier =
-                    Modifier.lunarisPageOverflow()
+                    Modifier.padding(top = GridTopOverflow)
+                        .lunarisPageOverflow()
                         .graphicsLayer {
                             val offset = pagerOffset(pagerState, page)
                             alpha = pageFade()
@@ -1051,6 +1071,10 @@ internal fun ControlGrid(
 }
 
 internal val PenguinPageSpacing = PenguinGridGap * 2
+
+// The grid and its pager clip this far above the first row, so a row pulled up a little while
+// QS opens or a page starts to turn is not cut flat at the grid's top edge.
+private val GridTopOverflow = 16.dp
 
 private const val PageLeaveScale = 0.06f
 
