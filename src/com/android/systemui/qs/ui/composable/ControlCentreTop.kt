@@ -35,7 +35,7 @@ import com.android.compose.animation.scene.ContentScope
 import com.android.systemui.animation.Expandable
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.qs.composefragment.cosGlass
-import com.android.systemui.qs.composefragment.cosHeaderHide
+import com.android.systemui.qs.composefragment.CosHeaderHide
 import com.android.systemui.qs.panels.ui.viewmodel.toolbar.ToolbarViewModel
 import com.android.systemui.qs.shared.style.QsPanelStyle
 import com.android.systemui.qs.shared.style.glassBlurRegion
@@ -82,40 +82,42 @@ fun ContentScope.ControlCentreTop(
     }
     val own = qsHostTransition()
     val leaving = LocalQsHostTransition.current?.leaving == true || own.leaving
-    Column(
-        Modifier.fillMaxWidth()
-            .cosHeaderHide(leaving)
-            .padding(horizontal = PenguinGridMargin)
-            .padding(top = 12.dp, bottom = 20.dp)
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+    CosHeaderHide(leaving) { hide ->
+        Column(
+            Modifier.fillMaxWidth()
+                .then(hide)
+                .padding(horizontal = PenguinGridMargin)
+                .padding(top = 12.dp, bottom = 20.dp)
         ) {
-            if (colorOs) {
-                GlassButton(Icons.Rounded.Edit, cos = true) { editButton.onButtonClick() }
-                GlassButton(Icons.Rounded.Settings, cos = true) {
-                    toolbarViewModel.settingsButtonViewModel?.onClick?.invoke(it)
-                }
-            } else {
-                GlassButton(Icons.Rounded.Add) { editButton.onButtonClick() }
-                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    toolbarViewModel.settingsButtonViewModel?.let { settings ->
-                        GlassButton(Icons.Rounded.Settings) { settings.onClick(it) }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (colorOs) {
+                    GlassButton(Icons.Rounded.Edit, cos = true) { editButton.onButtonClick() }
+                    GlassButton(Icons.Rounded.Settings, cos = true) {
+                        toolbarViewModel.settingsButtonViewModel?.onClick?.invoke(it)
                     }
-                    GlassButton(Icons.Rounded.PowerSettingsNew) {
-                        toolbarViewModel.powerButtonViewModel.onClick(it)
+                } else {
+                    GlassButton(Icons.Rounded.Add) { editButton.onButtonClick() }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        toolbarViewModel.settingsButtonViewModel?.let { settings ->
+                            GlassButton(Icons.Rounded.Settings) { settings.onClick(it) }
+                        }
+                        GlassButton(Icons.Rounded.PowerSettingsNew) {
+                            toolbarViewModel.powerButtonViewModel.onClick(it)
+                        }
                     }
                 }
             }
+            Spacer(Modifier.height(20.dp))
+            ShadeStatusRow(
+                viewModel.shadeHeaderViewModel,
+                Modifier.padding(horizontal = 4.dp),
+                onDarkGlass = colorOs && com.android.systemui.penguin.rememberShadeBlur(),
+            )
         }
-        Spacer(Modifier.height(20.dp))
-        ShadeStatusRow(
-            viewModel.shadeHeaderViewModel,
-            Modifier.padding(horizontal = 4.dp),
-            onDarkGlass = colorOs && com.android.systemui.penguin.rememberShadeBlur(),
-        )
     }
 }
 

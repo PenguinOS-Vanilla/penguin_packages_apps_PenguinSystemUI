@@ -110,9 +110,13 @@ fun CosModuleGlass(index: Int, content: @Composable () -> Unit) {
     )
 }
 
+/** Fades the header out while its panel leaves; the glass is a blur region, so it fades too. */
 @Composable
-fun Modifier.cosHeaderHide(leaving: Boolean): Modifier {
-    if (!rememberCosFeature(CosFeature.Shade)) return this
+fun CosHeaderHide(leaving: Boolean, content: @Composable (Modifier) -> Unit) {
+    if (!rememberCosFeature(CosFeature.Shade)) {
+        content(Modifier)
+        return
+    }
     val alpha = remember { Animatable(1f) }
     LaunchedEffect(leaving) {
         alpha.animateTo(
@@ -120,7 +124,12 @@ fun Modifier.cosHeaderHide(leaving: Boolean): Modifier {
             spring(dampingRatio = 1f, stiffness = (2 * PI / HIDE_RESPONSE).pow(2).toFloat()),
         )
     }
-    return graphicsLayer { this.alpha = alpha.value }
+    val outer = LocalGlassBlurAlpha.current
+    CompositionLocalProvider(
+        LocalGlassBlurAlpha provides remember(outer) { { outer() * alpha.value } }
+    ) {
+        content(Modifier.graphicsLayer { this.alpha = alpha.value })
+    }
 }
 
 /** Lunaris' qsPanelSwipeOverflow for a pager; pad its pages with [lunarisPageOverflow]. */
