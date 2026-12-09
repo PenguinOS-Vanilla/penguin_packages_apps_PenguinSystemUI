@@ -35,6 +35,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -120,6 +121,7 @@ import com.android.systemui.qs.shared.ui.QuickSettings.Elements
 import com.android.systemui.qs.shared.ui.slider.SharedSliderKey
 import com.android.systemui.qs.ui.viewmodel.QuickSettingsContainerViewModel
 import com.android.systemui.res.R
+import androidx.compose.foundation.shape.CircleShape
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.delay
@@ -135,6 +137,7 @@ private object PenguinGridOrigin {
 
 internal val PageIconSize = 18.dp
 private val PageIconSpacing = 36.dp
+private val PageDotSize = 8.dp
 private val PageIconEdgeOffset = 6.dp
 
 internal val PenguinGridMargin = 24.dp
@@ -409,7 +412,7 @@ private fun ContentScope.PenguinGridPages(
             wide -> PenguinGrid.foldWidePages(shown)
             fitRows != null -> PenguinGrid.paginate(shown, fitRows)
             else -> shown
-        }
+        }.let { if (wide) it else fillModulePages(it) }
     }
     val columns = if (wide) PenguinGrid.COLUMNS * 2 else PenguinGrid.COLUMNS
 
@@ -522,6 +525,7 @@ private fun ContentScope.PenguinGridPages(
         VerticalPager(
             state = pagerState,
             userScrollEnabled = !sheetShowing,
+            pageSpacing = PenguinPageSpacing,
             modifier =
                 Modifier.fillMaxWidth()
                     .height(pageHeight)
@@ -535,11 +539,21 @@ private fun ContentScope.PenguinGridPages(
                     }
                     .thenIf(!interactable || sheetShowing) { Modifier.gesturesDisabled() },
         ) { page ->
+            val pageFade = remember(pagerState, page) { { penguinPageFade(pagerState, page) } }
             ControlGrid(
                 pages[page],
                 columns = columns,
                 modifier =
-                    Modifier.lunarisPageOverflow().pointerInput(Unit) {
+                    Modifier.lunarisPageOverflow()
+                        .graphicsLayer {
+                            val offset = pagerOffset(pagerState, page)
+                            alpha = pageFade()
+                            if (offset > 0f) {
+                                scaleX = 1f - PageLeaveScale * offset.coerceAtMost(1f)
+                                scaleY = scaleX
+                            }
+                        }
+                        .pointerInput(Unit) {
                         detectTapGestures(
                             onLongPress = {
                                 closeExpansions()
@@ -552,11 +566,12 @@ private fun ContentScope.PenguinGridPages(
                 val inQqs = page == 0 && item.bottom <= QQS_ROWS
                 val cardKey = if (page == 0) penguinCardKey(item) else null
                 val baseGlass = if (combined && !inQqs) arrivingGlass else gridBlurAlpha
+                val pageGlass = remember(baseGlass, pageFade) { { baseGlass() * pageFade() } }
                 CompositionLocalProvider(
                     LocalGlassBlurAlpha provides
                         rememberSharedCardGlass(
                             sharedCardGlass,
-                            baseGlass,
+                            pageGlass,
                             cardKey,
                             tile = inQqs && isSharedTile(item),
                         )
@@ -1021,6 +1036,35 @@ internal fun ControlGrid(
     }
 }
 
+internal val PenguinPageSpacing = PenguinGridGap * 2
+
+private const val PageLeaveScale = 0.06f
+
+/** How far [page] sits above the pager's rest position, in pages; negative below it. */
+private fun pagerOffset(state: PagerState, page: Int): Float =
+    state.currentPage - page + state.currentPageOffsetFraction
+
+// As on iOS, the page scrolling off the top fades out well before it is gone, so its last row
+// and the next page's first row do not read as one list; the page coming up stays solid.
+private fun penguinPageFade(state: PagerState, page: Int): Float {
+    val offset = pagerOffset(state, page)
+    return if (offset <= 0f) 1f else (1f - offset * 1.6f).coerceIn(0f, 1f)
+}
+
+// As on iOS, the media player or the folder on a page of its own fills the page instead of
+// leaving the rows under it empty.
+private fun fillModulePages(pages: List<List<PenguinGrid.Item>>): List<List<PenguinGrid.Item>> {
+    val rows = max(pages.maxOfOrNull { PenguinGrid.rows(it) } ?: 0, 4)
+    return pages.map { page ->
+        val only = page.singleOrNull()
+        if (only != null && isModulePage(page) && only.y == 0 && only.w == PenguinGrid.COLUMNS) {
+            listOf(only.copy(h = rows))
+        } else {
+            page
+        }
+    }
+}
+
 private fun isModulePage(page: List<PenguinGrid.Item>): Boolean =
     page.singleOrNull()?.spec.let { it == MEDIA_SPEC || it == FOLDER_SPEC }
 
@@ -1029,12 +1073,12 @@ internal val PenguinMediaElement = ElementKey("PenguinGridMedia")
 /** Cards the shade and QS each draw, cross-fading between them instead of sharing one copy. */
 internal val PenguinCrossFadeCards = setOf(Elements.ConnectivityFolder, PenguinMediaElement)
 
-internal fun pageIcon(page: List<PenguinGrid.Item>): ImageVector {
+internal fun pageIcon(page: List<PenguinGrid.Item>, first: Boolean): ImageVector? {
     val only = page.singleOrNull()
     return when (only?.spec) {
         MEDIA_SPEC -> Icons.Rounded.MusicNote
         FOLDER_SPEC -> Icons.Rounded.SettingsInputAntenna
-        else -> Icons.Rounded.Favorite
+        else -> if (first) Icons.Rounded.Favorite else null
     }
 }
 
@@ -1050,15 +1094,21 @@ internal fun PageIcons(
         verticalArrangement = Arrangement.spacedBy(spacing),
     ) {
         pages.forEachIndexed { index, page ->
-            Icon(
-                imageVector = pageIcon(page),
-                contentDescription = null,
-                tint =
-                    MaterialTheme.colorScheme.onSurface.copy(
-                        alpha = if (index == current) 0.9f else 0.3f
-                    ),
-                modifier = Modifier.size(PageIconSize),
-            )
+            val tint =
+                MaterialTheme.colorScheme.onSurface.copy(alpha = if (index == current) 0.9f else 0.3f)
+            val icon = pageIcon(page, first = index == 0)
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.size(PageIconSize),
+                )
+            } else {
+                Box(Modifier.size(PageIconSize), contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(PageDotSize).background(tint, CircleShape))
+                }
+            }
         }
     }
 }
