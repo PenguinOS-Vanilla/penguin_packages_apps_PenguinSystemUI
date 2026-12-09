@@ -172,6 +172,7 @@ import dagger.Lazy
 import javax.inject.Inject
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.Flow
+import com.android.systemui.qs.shared.style.LocalGlassClipTop
 
 @Composable
 fun ContentScope.StyledShadeHeader(
@@ -194,7 +195,10 @@ fun ContentScope.StyledShadeHeader(
     val qqsLayoutPaddingBottom = 16.dp
     val qsHorizontalMargin =
         shadeHorizontalPadding + dimensionResource(id = R.dimen.qs_horizontal_margin)
-    CompositionLocalProvider(LocalQsPanelStyle provides viewModel.panelStyle) {
+    CompositionLocalProvider(
+        LocalQsPanelStyle provides viewModel.panelStyle,
+        LocalGlassClipTop provides false,
+    ) {
     if (viewModel.panelStyle == QsPanelStyle.Penguin && viewModel.isQsEnabled) {
         PenguinQuickQuickSettings(
             viewModel = viewModel.qsContainerViewModel,
