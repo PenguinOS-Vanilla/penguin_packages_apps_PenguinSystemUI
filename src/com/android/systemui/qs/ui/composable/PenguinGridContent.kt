@@ -191,7 +191,12 @@ fun ContentScope.PenguinQuickQuickSettings(
             ControlGrid(items, modifier = modifier.fillMaxWidth()) { item ->
                 val cardKey = penguinCardKey(item)
                 CompositionLocalProvider(
-                    LocalGlassBlurAlpha provides rememberCardGlass(outerGlass, cardKey)
+                    LocalGlassBlurAlpha provides
+                        if (isSharedTile(item)) {
+                            rememberSharedCardGlass(shadeGlass, outerGlass, null, tile = true)
+                        } else {
+                            rememberCardGlass(outerGlass, cardKey)
+                        }
                 ) {
                 GridItemContent(
                     viewModel = viewModel,
@@ -549,7 +554,12 @@ private fun ContentScope.PenguinGridPages(
                 val baseGlass = if (combined && !inQqs) arrivingGlass else gridBlurAlpha
                 CompositionLocalProvider(
                     LocalGlassBlurAlpha provides
-                        rememberSharedCardGlass(sharedCardGlass, baseGlass, cardKey)
+                        rememberSharedCardGlass(
+                            sharedCardGlass,
+                            baseGlass,
+                            cardKey,
+                            tile = inQqs && isSharedTile(item),
+                        )
                 ) {
                 GridItemContent(
                     viewModel = viewModel,
@@ -729,29 +739,36 @@ private fun ContentScope.rememberCardGlass(base: () -> Float, key: ElementKey?):
 /** The panel's glass alpha before it is faded with the grid content, if a panel provides it. */
 internal val LocalPanelGlassUnfaded = compositionLocalOf<(() -> Float)?> { null }
 
+/** A plain tile, which TileGrid shares between the shade and QS like the cards. */
+@Composable
+private fun isSharedTile(item: PenguinGrid.Item): Boolean =
+    !PenguinGrid.isModule(item.spec) &&
+        LocalPenguinGridFlavor.current != PenguinGrid.Flavor.OneUi
+
 /**
- * Like [rememberCardGlass], but while the shade and QS share this card (one copy drawn at its
- * moving place) its glass follows [shared] instead of the grid's fade.
+ * Like [rememberCardGlass], but while the shade and QS share this card or [tile] (one copy drawn
+ * at its moving place) its glass follows [shared] instead of the grid's fade.
  */
 @Composable
 private fun ContentScope.rememberSharedCardGlass(
     shared: () -> Float,
     base: () -> Float,
     key: ElementKey?,
+    tile: Boolean = false,
 ): () -> Float {
     val state = layoutState
-    return remember(shared, base, key, state) {
-        if (key == null) base
+    return remember(shared, base, key, state, tile) {
+        if (key == null && !tile) base
         else {
             {
                 val t = state.transitionState as? TransitionState.Transition
                 val sharing =
                     t != null &&
-                        key !in PenguinCrossFadeCards &&
+                        (key == null || key !in PenguinCrossFadeCards) &&
                         !penguinExpansionOpen() &&
                         ((t.fromContent == Scenes.Shade && t.toContent == Scenes.QuickSettings) ||
                             (t.fromContent == Scenes.QuickSettings && t.toContent == Scenes.Shade))
-                (if (sharing) shared() else base()) * (key.currentAlpha() ?: 1f)
+                (if (sharing) shared() else base()) * (key?.let { it.currentAlpha() } ?: 1f)
             }
         }
     }
