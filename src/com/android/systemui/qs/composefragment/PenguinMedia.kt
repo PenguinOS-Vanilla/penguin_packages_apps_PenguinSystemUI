@@ -121,6 +121,10 @@ import com.android.compose.animation.rememberExpandableController
 import com.android.systemui.animation.Expandable
 import com.android.systemui.media.remedia.shared.model.MediaCardActionButtonLayout
 import com.android.systemui.media.remedia.shared.model.MediaSessionState
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import com.penguin.systemui.R as PenguinR
+import com.penguin.systemui.media.PenguinMediaOutput
 import com.android.systemui.res.R
 import com.android.systemui.media.remedia.ui.viewmodel.MediaDeviceChipViewModel
 import com.android.systemui.qs.shared.style.glassPress
@@ -222,7 +226,11 @@ private fun PenguinMediaCardContent(
         when {
             // A tap on the full player opens the app, like a tap on the smaller cards.
             expanded ->
-                MediaCardContainer(card, RoundedCornerShape(ExpandedCorner)) {
+                MediaCardContainer(
+                    card,
+                    RoundedCornerShape(ExpandedCorner),
+                    openOnlyWhilePlaying = true,
+                ) {
                     ExpandedMediaPlayer(card, dots)
                 }
             tall -> TallMediaCard(card, card.navigation, height ?: qsModuleHeight(6), dots)
@@ -416,7 +424,7 @@ private fun LargeMediaCard(
     height: Dp,
     dots: @Composable () -> Unit,
 ) {
-    MediaCardContainer(card, RoundedCornerShape(ArtworkCorner)) {
+    MediaCardContainer(card, RoundedCornerShape(ArtworkCorner), openOnlyWhilePlaying = true) {
         Column(
             modifier =
                 Modifier.fillMaxWidth()
@@ -504,7 +512,7 @@ private fun TallMediaCard(
 ) {
     // A media page of its own: the expanded player's (iOS) layout at the page's height. The art
     // is the largest square that fits; sized from the height alone it outgrew the card's width.
-    MediaCardContainer(card, RoundedCornerShape(ExpandedCorner)) {
+    MediaCardContainer(card, RoundedCornerShape(ExpandedCorner), openOnlyWhilePlaying = true) {
         Column(
             modifier =
                 Modifier.fillMaxWidth()
@@ -1032,10 +1040,30 @@ private fun AppLogoWithProgress(icon: CommonIcon, progress: Float) {
 private fun MediaCardContainer(
     card: MediaCardViewModel,
     shape: Shape,
+    openOnlyWhilePlaying: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     if (!LocalMediaCardInteractive.current) {
         content()
+        return
+    }
+    // A player already at full size (a media page of its own, or the expanded player) has
+    // nothing to grow into: a tap opens the playing app, and does nothing while paused.
+    if (openOnlyWhilePlaying) {
+        if (card.playPauseAction?.state != MediaSessionState.Playing) {
+            content()
+            return
+        }
+        val expandable = remember { Expandable.empty() }
+        Expandable(
+            expandable = expandable,
+            controller = rememberExpandableController(color = Color.Transparent, shape = shape),
+            useModifierBasedImplementation = true,
+            defaultMinSize = false,
+            onClick = { card.onClick(it) },
+        ) {
+            content()
+        }
         return
     }
     val expand = LocalMediaCardExpand.current
@@ -1349,9 +1377,91 @@ private fun MyUiSeekBar(navigation: MediaNavigationViewModel, modifier: Modifier
     }
 }
 
+/**
+ * The media module with no media session. Like iOS it keeps the player's layout, with an artwork
+ * placeholder, and the audio output button still opens the output switcher. Taps elsewhere do
+ * nothing: there is no app to open.
+ */
 @Composable
-internal fun ControlCentreNotPlaying(height: Dp) {
-    val glass = liquidGlassOn
+internal fun ControlCentreNotPlaying(
+    height: Dp,
+    large: Boolean = false,
+    tall: Boolean = false,
+    interactive: Boolean = true,
+) {
+    CompositionLocalProvider(LocalMediaCardInteractive provides interactive) {
+        when {
+            tall -> NotPlayingPage(height)
+            large -> NotPlayingLarge(height)
+            else -> NotPlayingSmall(height)
+        }
+    }
+}
+
+/** A media page of its own with nothing playing: the tall player's layout, artwork placeholder. */
+@Composable
+private fun NotPlayingPage(height: Dp) {
+    Column(
+        modifier =
+            Modifier.fillMaxWidth()
+                .height(height)
+                .clip(RoundedCornerShape(ExpandedCorner))
+                .background(glassSurface())
+                .glassRim(RoundedCornerShape(ExpandedCorner))
+                .padding(ExpandedPadding),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        BoxWithConstraints(
+            Modifier.weight(1f).fillMaxWidth(),
+            contentAlignment = Alignment.Center,
+        ) {
+            val side = minOf(maxWidth, maxHeight)
+            NotPlayingArtwork(
+                Modifier.size(side).clip(RoundedCornerShape(14.dp)),
+                glyphSize = side * 0.3f,
+            )
+        }
+        NotPlayingTitle(MaterialTheme.typography.titleMedium)
+        NotPlayingTransport(ControlSize + 8.dp, ExpandedPlaySize)
+        MusicVolumeSlider()
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            NotPlayingOutputPill()
+        }
+    }
+}
+
+/** The four-row media module with nothing playing. */
+@Composable
+private fun NotPlayingLarge(height: Dp) {
+    Column(
+        modifier =
+            Modifier.fillMaxWidth()
+                .height(height)
+                .clip(RoundedCornerShape(ArtworkCorner))
+                .background(glassSurface())
+                .glassRim(RoundedCornerShape(ArtworkCorner))
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            NotPlayingArtwork(
+                Modifier.size(ArtSize + 20.dp).clip(RoundedCornerShape(10.dp)),
+                glyphSize = 28.dp,
+            )
+            Box(Modifier.weight(1f).padding(horizontal = 14.dp)) {
+                NotPlayingTitle(MaterialTheme.typography.titleMedium)
+            }
+        }
+        NotPlayingTransport(ControlSize + 8.dp, ControlSize + 16.dp)
+        MusicVolumeSlider()
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            NotPlayingOutputPill()
+        }
+    }
+}
+
+@Composable
+private fun NotPlayingSmall(height: Dp) {
     Column(
         modifier =
             Modifier.fillMaxWidth()
@@ -1367,53 +1477,126 @@ internal fun ControlCentreNotPlaying(height: Dp) {
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.Top,
         ) {
-            Box(
-                Modifier.size(ArtSize)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+            NotPlayingArtwork(
+                Modifier.size(ArtSize).clip(RoundedCornerShape(10.dp)),
+                glyphSize = 22.dp,
             )
-            Box(
-                Modifier.size(ControlSize + 4.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center,
-            ) {
-                M3Icon(
-                    painter = painterResource(R.drawable.ic_cast),
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.size(20.dp),
-                )
-            }
+            NotPlayingOutputButton()
         }
-        Text(
-            text = stringResource(R.string.penguin_media_not_playing),
-            color = MaterialTheme.colorScheme.onSurface,
-            style = MaterialTheme.typography.titleSmall,
-            maxLines = 1,
+        NotPlayingTitle(MaterialTheme.typography.titleSmall)
+        NotPlayingTransport(ControlSize, ControlSize + 6.dp)
+    }
+}
+
+@Composable
+private fun NotPlayingArtwork(modifier: Modifier, glyphSize: Dp) {
+    Box(
+        modifier.background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        M3Icon(
+            painter = painterResource(R.drawable.ic_music_note),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.45f),
+            modifier = Modifier.size(glyphSize),
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceEvenly,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
-            NotPlayingGlyph(
-                if (glass) R.drawable.lg_glyph_backward_fill else R.drawable.ic_penguin_media_previous,
-                ControlSize,
-                dim,
-            )
-            NotPlayingGlyph(
-                if (glass) R.drawable.lg_glyph_play_fill else R.drawable.ic_penguin_media_play,
-                ControlSize + 6.dp,
-                MaterialTheme.colorScheme.onSurface,
-            )
-            NotPlayingGlyph(
-                if (glass) R.drawable.lg_glyph_forward_fill else R.drawable.ic_penguin_media_next,
-                ControlSize,
-                dim,
-            )
-        }
+    }
+}
+
+@Composable
+private fun NotPlayingTitle(style: TextStyle) {
+    Text(
+        text = stringResource(R.string.penguin_media_not_playing),
+        color = MaterialTheme.colorScheme.onSurface,
+        style = style,
+        maxLines = 1,
+    )
+}
+
+@Composable
+private fun NotPlayingTransport(controlSize: Dp, playSize: Dp) {
+    val glass = liquidGlassOn
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceEvenly,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        val dim = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.4f)
+        NotPlayingGlyph(
+            if (glass) R.drawable.lg_glyph_backward_fill else R.drawable.ic_penguin_media_previous,
+            controlSize,
+            dim,
+        )
+        NotPlayingGlyph(
+            if (glass) R.drawable.lg_glyph_play_fill else R.drawable.ic_penguin_media_play,
+            playSize,
+            MaterialTheme.colorScheme.onSurface,
+        )
+        NotPlayingGlyph(
+            if (glass) R.drawable.lg_glyph_forward_fill else R.drawable.ic_penguin_media_next,
+            controlSize,
+            dim,
+        )
+    }
+}
+
+/** The small card's round output button: opens the output switcher with nothing playing. */
+@Composable
+private fun NotPlayingOutputButton() {
+    val interactive = LocalMediaCardInteractive.current
+    val label = stringResource(PenguinR.string.penguin_media_audio_output)
+    Box(
+        Modifier.size(ControlSize + 4.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+            .thenIf(interactive) {
+                Modifier.clickable(onClickLabel = label, role = Role.Button) {
+                    PenguinMediaOutput.showSystemOutputs()
+                }
+            }
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        M3Icon(
+            painter = painterResource(R.drawable.ic_cast),
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+/** The larger cards' output pill, like the playing player's, for when nothing is playing. */
+@Composable
+private fun NotPlayingOutputPill() {
+    val interactive = LocalMediaCardInteractive.current
+    val foreground = MaterialTheme.colorScheme.onSurface
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier =
+            Modifier.clip(RoundedCornerShape(50))
+                .background(foreground.copy(alpha = 0.12f))
+                .thenIf(interactive) {
+                    Modifier.clickable(role = Role.Button) {
+                        PenguinMediaOutput.showSystemOutputs()
+                    }
+                }
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+    ) {
+        M3Icon(
+            painter = painterResource(R.drawable.ic_cast),
+            contentDescription = null,
+            tint = foreground,
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            text = stringResource(PenguinR.string.penguin_media_audio_output),
+            color = foreground,
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(start = 8.dp),
+        )
     }
 }
 

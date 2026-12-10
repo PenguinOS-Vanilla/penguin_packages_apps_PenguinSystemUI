@@ -914,14 +914,25 @@ internal fun ContentScope.GridItemContent(
                         tall = item.h >= 6,
                         height = height,
                         controlCentre = true,
-                        onExpand = {
-                            open()
-                            PenguinMediaExpansion.expanded = true
-                            expandRequest?.invoke()
-                        },
+                        // A media page of its own is already the full player: a tap opens the
+                        // app instead of growing it.
+                        onExpand =
+                            if (item.h >= 4) null
+                            else {
+                                {
+                                    open()
+                                    PenguinMediaExpansion.expanded = true
+                                    expandRequest?.invoke()
+                                }
+                            },
                     )
                 } else {
-                    NotPlaying(height)
+                    NotPlaying(
+                        height,
+                        large = item.h >= 4,
+                        tall = item.h >= 6,
+                        interactive = !preview,
+                    )
                 }
             PenguinGrid.BRIGHTNESS_SPEC ->
                 OneUiSliderWithButton(
@@ -1026,8 +1037,8 @@ object OneUiToggleEditing {
 }
 
 @Composable
-private fun NotPlaying(height: Dp) {
-    ControlCentreNotPlaying(height)
+private fun NotPlaying(height: Dp, large: Boolean, tall: Boolean, interactive: Boolean) {
+    ControlCentreNotPlaying(height, large = large, tall = tall, interactive = interactive)
 }
 
 @Composable

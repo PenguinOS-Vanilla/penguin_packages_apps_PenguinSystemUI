@@ -25,6 +25,7 @@ import com.android.systemui.statusbar.quickactions.popups.ui.binder.DynamicIslan
 import com.android.systemui.util.WallpaperDepthUtils
 import com.android.systemui.volume.StyledVolumePanelLooks
 import com.penguin.systemui.LuminousStartable
+import com.penguin.systemui.media.PenguinMediaOutput
 import dagger.Binds
 import dagger.Lazy
 import dagger.Module
@@ -61,6 +62,11 @@ interface PenguinSystemUIModule {
     @IntoMap
     @ClassKey(LuminousStartable::class)
     fun luminousStartable(impl: LuminousStartable): CoreStartable
+
+    @Binds
+    @IntoMap
+    @ClassKey(PenguinMediaOutput.Startable::class)
+    fun mediaOutputStartable(impl: PenguinMediaOutput.Startable): CoreStartable
 
     companion object {
         @Provides
