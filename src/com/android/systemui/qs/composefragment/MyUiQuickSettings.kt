@@ -56,8 +56,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
-import com.android.systemui.common.ui.compose.Icon
 import com.android.systemui.common.ui.compose.PagerDots
+import com.android.systemui.qs.panels.ui.compose.infinitegrid.SmallTileContent
 import com.android.systemui.qs.panels.ui.compose.TileListener
 import com.android.systemui.qs.panels.ui.viewmodel.TileViewModel
 import com.android.systemui.qs.shared.style.glassPress
@@ -137,10 +137,10 @@ private fun MyUiCardRow(tile: TileViewModel) {
                     ),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(
-                icon = icon,
-                tint = if (active) activeContent() else MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier.size(22.dp),
+            SmallTileContent(
+                iconProvider = { icon },
+                color = if (active) activeContent() else MaterialTheme.colorScheme.onSurface,
+                size = { 22.dp },
             )
         }
         Column {
@@ -203,7 +203,7 @@ fun MyUiTile(tile: TileViewModel, modifier: Modifier = Modifier) {
         verticalArrangement = spacedBy(8.dp, Alignment.CenterVertically),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Icon(icon = icon, tint = content, modifier = Modifier.size(26.dp))
+        SmallTileContent(iconProvider = { icon }, color = content, size = { 26.dp })
         Text(
             text = uiState.label,
             color = content,
