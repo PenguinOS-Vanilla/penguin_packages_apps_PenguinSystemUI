@@ -99,6 +99,7 @@ import com.android.systemui.statusbar.quickactions.sharescreen.ui.compose.ShareS
 import com.android.systemui.statusbar.quickactions.stopwatch.ui.compose.StopwatchPopup
 import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
+import com.android.systemui.statusbar.quickactions.popups.shared.DynamicIslandFeatureSettings
 import com.android.systemui.statusbar.quickactions.popups.shared.DynamicIslandFeatureSettings.POPUP_COLOR_MODE_BLUR
 import kotlinx.coroutines.launch
 
@@ -232,9 +233,14 @@ fun StatusBarPopup(
         val veil = remember { Animatable(0f) }
         val cosCornerPx = with(density) { CosCardCorner.toPx() }
         val blur = remember { Animatable(0f) }
+        // Fluid motion: 0 is the island capsule, 1 the full card; the spring may pass 1.
+        val morph = remember { Animatable(1f) }
+        val fluidBlurPx = with(density) { FluidBlur.toPx() }
+        val fluidCornerPx = with(density) { FluidCardCorner.toPx() }
         var stackTopCardHeight by remember { mutableFloatStateOf(0f) }
         // The window blur ignores the veil and the layer alpha, so it fades with them.
         val glassAlpha = remember { { alpha.value * (1f - veil.value) } }
+        val fluid = rememberFluidIslandMotion(cos)
         val colorMode = rememberPopupColorMode()
         val skipMotionOnDismiss = colorMode == POPUP_COLOR_MODE_BLUR
 
@@ -280,6 +286,40 @@ fun StatusBarPopup(
                         launch { translationY.animateTo(fromY, tween(400, easing = CosCardMove)) }
                         launch { reveal.animateTo(0f, tween(400, easing = CosCardEase)) }
                         veil.animateTo(1f, tween(200, easing = CosCardEase))
+                    }
+                }
+                return@LaunchedEffect
+            }
+            if (fluid) {
+                if (isVisible && popupBoundsInScreen != null) {
+                    // The island itself grows into the card: black at first, its content
+                    // sharpening out of a blur as the spring settles.
+                    scaleX.snapTo(1f)
+                    scaleY.snapTo(1f)
+                    translationY.snapTo(0f)
+                    morph.snapTo(0f)
+                    veil.snapTo(1f)
+                    blur.snapTo(fluidBlurPx)
+                    alpha.snapTo(1f)
+                    coroutineScope {
+                        launch { morph.animateTo(1f, spring(dampingRatio = 0.74f, stiffness = 320f)) }
+                        launch {
+                            veil.animateTo(0f, tween(240, delayMillis = 110, easing = FastOutSlowInEasing))
+                        }
+                        launch {
+                            blur.animateTo(0f, tween(320, delayMillis = 60, easing = FastOutSlowInEasing))
+                        }
+                    }
+                } else if (!isVisible) {
+                    coroutineScope {
+                        launch { veil.animateTo(1f, tween(140, easing = FastOutSlowInEasing)) }
+                        launch { blur.animateTo(fluidBlurPx, tween(160)) }
+                        launch {
+                            morph.animateTo(
+                                0f,
+                                spring(dampingRatio = 0.86f, stiffness = 420f, visibilityThreshold = 0.002f),
+                            )
+                        }
                     }
                 }
                 return@LaunchedEffect
@@ -389,9 +429,10 @@ fun StatusBarPopup(
 
         AnimatedVisibility(
             visible = isVisible,
-            enter = if (cos) EnterTransition.None else fadeIn(animationSpec = tween(60)),
+            enter = if (cos || fluid) EnterTransition.None else fadeIn(animationSpec = tween(60)),
             exit =
                 if (cos) fadeOut(tween(50, delayMillis = CosCardCloseMillis - 50))
+                else if (fluid) fadeOut(tween(50, delayMillis = FluidCardCloseMillis - 50))
                 else fadeOut(animationSpec = tween(160)),
         ) {
             val pagerScope = rememberCoroutineScope()
@@ -434,12 +475,30 @@ fun StatusBarPopup(
                                                 else 0f,
                                         )
                                 }
+                            } else if (fluid) {
+                                this.transformOrigin = transformOrigin
+                                val f = morph.value
+                                // Past 1 the spring swells the card a touch before it settles.
+                                val swell = 1f + (f - 1f).coerceAtLeast(0f) * 0.5f
+                                this.scaleX = swell
+                                this.scaleY = swell
+                                val chip = chipBoundsInScreen
+                                val popup = popupBoundsInScreen
+                                this.clip = f < 0.999f && chip != null && popup != null
+                                if (this.clip && chip != null && popup != null) {
+                                    this.shape =
+                                        IslandMorphShape(
+                                            chip.translate(-popup.left, -popup.top),
+                                            f,
+                                            fluidCornerPx,
+                                        )
+                                }
                             } else {
                                 this.transformOrigin = transformOrigin
                             }
                         }
                         .then(
-                            if (cos) {
+                            if (cos || fluid) {
                                 Modifier.drawWithContent {
                                     drawContent()
                                     val v = veil.value
@@ -620,6 +679,37 @@ private val CosCardMove = CubicBezierEasing(0.6f, 0f, 0.1f, 1f)
 internal val CosCardGrow = CubicBezierEasing(0.3f, 0f, 0.1f, 1f)
 private val CosCardCorner = 32.dp
 internal const val CosCardCloseMillis = 400
+
+private val FluidBlur = 18.dp
+private val FluidCardCorner = 32.dp
+internal const val FluidCardCloseMillis = 380
+
+/** Whether the Penguin island (not the ColorOS look) morphs its cards out of the capsule. */
+@Composable
+internal fun rememberFluidIslandMotion(cos: Boolean): Boolean =
+    !cos && rememberIslandInt(DynamicIslandFeatureSettings.FLUID_MOTION, 1).value == 1
+
+/** The card clipped to a rounded rect between the island capsule [from] (0) and itself (1). */
+private class IslandMorphShape(
+    private val from: Rect,
+    private val fraction: Float,
+    private val cornerPx: Float,
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val f = fraction.coerceIn(0f, 1f)
+        fun mix(a: Float, b: Float) = a + (b - a) * f
+        val left = mix(from.left, 0f)
+        val top = mix(from.top, 0f)
+        val right = mix(from.right, size.width)
+        val bottom = mix(from.bottom, size.height)
+        val r = minOf(mix(from.height / 2f, cornerPx), (right - left) / 2f, (bottom - top) / 2f)
+        return Outline.Rounded(RoundRect(left, top, right, bottom, CornerRadius(r.coerceAtLeast(0f))))
+    }
+}
 
 private class CosRevealShape(
     private val fraction: Float,

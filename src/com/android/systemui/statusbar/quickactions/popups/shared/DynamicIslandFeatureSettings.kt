@@ -62,6 +62,8 @@ object DynamicIslandFeatureSettings {
      * and independent of liquid glass and the shade blur switch.
      */
     const val COS_GLASS = "status_bar_dynamic_island_cos_glass"
+    /** Penguin island without the ColorOS look: the card morphs out of the island (1, default). */
+    const val FLUID_MOTION = "status_bar_dynamic_island_fluid_motion"
 
     /** Open cards from the top of the capsule, over the camera cutout, instead of below it. */
     const val COVER_CUTOUT = "status_bar_dynamic_island_cover_cutout"
