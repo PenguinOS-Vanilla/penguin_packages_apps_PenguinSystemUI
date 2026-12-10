@@ -240,12 +240,12 @@ fun StatusBarPopup(
         var stackTopCardHeight by remember { mutableFloatStateOf(0f) }
         // The window blur ignores the veil and the layer alpha, so it fades with them.
         val glassAlpha = remember { { alpha.value * (1f - veil.value) } }
-        val fluid = rememberFluidIslandMotion(cos)
+        val fluid = rememberFluidIslandMotion()
         val colorMode = rememberPopupColorMode()
         val skipMotionOnDismiss = colorMode == POPUP_COLOR_MODE_BLUR
 
         LaunchedEffect(isVisible, popupBoundsInScreen != null) {
-            if (cos) {
+            if (cos && !fluid) {
                 val chip = chipBoundsInScreen
                 val popup = popupBoundsInScreen
                 val fromX = if (chip != null && popup != null) chip.center.x - popup.center.x else 0f
@@ -431,7 +431,7 @@ fun StatusBarPopup(
             visible = isVisible,
             enter = if (cos || fluid) EnterTransition.None else fadeIn(animationSpec = tween(60)),
             exit =
-                if (cos) fadeOut(tween(50, delayMillis = CosCardCloseMillis - 50))
+                if (cos && !fluid) fadeOut(tween(50, delayMillis = CosCardCloseMillis - 50))
                 else if (fluid) fadeOut(tween(50, delayMillis = FluidCardCloseMillis - 50))
                 else fadeOut(animationSpec = tween(160)),
         ) {
@@ -458,7 +458,7 @@ fun StatusBarPopup(
                             renderEffect =
                                 if (radius > 0.5f) BlurEffect(radius, radius, TileMode.Decal)
                                 else null
-                            if (cos) {
+                            if (cos && !fluid) {
                                 this.translationX = cardShiftX.value
                                 this.transformOrigin =
                                     if (stacked) TransformOrigin(0.5f, 0f) else TransformOrigin.Center
@@ -684,10 +684,13 @@ private val FluidBlur = 18.dp
 private val FluidCardCorner = 32.dp
 internal const val FluidCardCloseMillis = 380
 
-/** Whether the Penguin island (not the ColorOS look) morphs its cards out of the capsule. */
+/**
+ * Whether the Penguin island morphs its cards out of the capsule. The Penguin island always
+ * draws the ColorOS capsule, so this replaces the ColorOS card reveal when on.
+ */
 @Composable
-internal fun rememberFluidIslandMotion(cos: Boolean): Boolean =
-    !cos && rememberIslandInt(DynamicIslandFeatureSettings.FLUID_MOTION, 1).value == 1
+internal fun rememberFluidIslandMotion(): Boolean =
+    rememberIslandInt(DynamicIslandFeatureSettings.FLUID_MOTION, 1).value == 1
 
 /** The card clipped to a rounded rect between the island capsule [from] (0) and itself (1). */
 private class IslandMorphShape(

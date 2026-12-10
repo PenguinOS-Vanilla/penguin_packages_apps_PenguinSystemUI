@@ -111,7 +111,7 @@ fun StatusBarDynamicIslandContainer(
             label = "islandAppHandleShift",
         )
     val cos = rememberCosFeature(CosFeature.Island)
-    val fluid = rememberFluidIslandMotion(cos)
+    val fluid = rememberFluidIslandMotion()
     var selectedChipId by remember { mutableStateOf<PopupChipId?>(null) }
     var popupAnchorChip by remember { mutableStateOf<PopupChipModel.Shown?>(null) }
     var popupVisible by remember { mutableStateOf(false) }
@@ -174,8 +174,8 @@ fun StatusBarDynamicIslandContainer(
             popupVisible = false
             delay(
                 when {
-                    cos -> CosCardCloseMillis + 20L
                     fluid -> FluidCardCloseMillis + 20L
+                    cos -> CosCardCloseMillis + 20L
                     else -> 220L
                 }
             )
