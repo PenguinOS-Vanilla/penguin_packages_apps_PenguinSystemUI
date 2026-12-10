@@ -120,6 +120,7 @@ fun LockscreenNowBar(loaded: List<NowBarNotification>?, modifier: Modifier = Mod
     val shownAt = remember { SystemClock.uptimeMillis() }
     var peeks by remember { mutableIntStateOf(0) }
     LaunchedEffect(loaded) {
+        state.hasNotifications = !loaded.isNullOrEmpty()
         val keys = loaded?.map { it.key }?.toSet() ?: return@LaunchedEffect
         val previous = known
         known = keys
@@ -147,7 +148,7 @@ fun LockscreenNowBar(loaded: List<NowBarNotification>?, modifier: Modifier = Mod
     val pillKeys = state.pillKeys
     val notifications =
         loaded.orEmpty().let { all ->
-            if (hasMedia || state.peeking || pillKeys.isEmpty()) all
+            if (hasMedia || state.peeking || state.dozing || pillKeys.isEmpty()) all
             else all.filter { it.key in pillKeys }
         }
     val hasNotifications = notifications.isNotEmpty()

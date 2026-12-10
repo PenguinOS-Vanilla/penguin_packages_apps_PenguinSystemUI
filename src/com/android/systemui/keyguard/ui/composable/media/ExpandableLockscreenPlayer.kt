@@ -51,6 +51,7 @@ import com.android.systemui.res.R
 import com.android.systemui.statusbar.notification.icon.domain.interactor.NotificationIconsInteractor
 import javax.inject.Inject
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
 private val PillMargin = 16.dp
@@ -95,6 +96,9 @@ constructor(iconsInteractor: NotificationIconsInteractor) : LockscreenPlayer {
         LockscreenMediaExpansion.minimize()
     }
 
+    override val replacesAodIcons: Boolean
+        get() = LockscreenMediaExpansion.replacesAodIcons
+
     override val nowBarCover: Float
         get() = LockscreenMediaExpansion.nowBarCover
 
@@ -118,12 +122,17 @@ constructor(iconsInteractor: NotificationIconsInteractor) : LockscreenPlayer {
         val notifications by
             nowBarNotifications
                 .collectAsState<List<NowBarNotification>, List<NowBarNotification>?>(null)
-        val pillKeys by NowBarStack.pillKeys.collectAsState()
-        val stackExpanded by LockscreenStack.expanded.collectAsState()
         val state = LockscreenMediaExpansion
-        SideEffect {
-            state.pillKeys = if (stackExpanded) emptyList() else pillKeys
-            NowBarStack.updateFoldsPill(state.nowBarEnabled && state.nowBarPillEnabled)
+        // Collected here, not read in a side effect: the pill changes without a recomposition.
+        LaunchedEffect(Unit) {
+            combine(NowBarStack.pillKeys, LockscreenStack.expanded) { keys, expanded ->
+                    if (expanded) emptyList() else keys
+                }
+                .collect { state.pillKeys = it }
+        }
+        LaunchedEffect(Unit) {
+            snapshotFlow { state.nowBarEnabled && state.nowBarPillEnabled }
+                .collect { NowBarStack.updateFoldsPill(it) }
         }
         DisposableEffect(Unit) { onDispose { NowBarStack.updateFoldsPill(false) } }
         LockscreenNowBar(notifications, modifier)

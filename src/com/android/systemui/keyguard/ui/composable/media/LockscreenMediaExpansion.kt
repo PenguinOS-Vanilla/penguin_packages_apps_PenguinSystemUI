@@ -78,6 +78,9 @@ object LockscreenMediaExpansion {
 
     var dozing by mutableStateOf(false)
 
+    /** Whether the lock screen has notifications for the now bar. */
+    var hasNotifications by mutableStateOf(false)
+
     /** Set while the now bar shows a notification that came in on the ambient display. */
     var peeking by mutableStateOf(false)
 
@@ -173,13 +176,21 @@ object LockscreenMediaExpansion {
     val holdsPill: Boolean
         get() = nowBarEnabled && nowBarPillEnabled && pillKeys.isNotEmpty()
 
+    /** The now bar shows the notifications on the ambient display in place of its icon row. */
+    val replacesAodIcons: Boolean
+        get() = nowBarEnabled && nowBarPillEnabled
+
     /** On the ambient display the now bar shows while media plays. */
     val dozingMedia: Boolean
         get() = nowBarEnabled && dozing && card?.playPauseAction?.state == MediaSessionState.Playing
 
     /** The now bar shows without the player folded into it. */
     val nowBarShown: Boolean
-        get() = holdsPill || dozingMedia || (nowBarEnabled && dozing && peeking)
+        get() =
+            holdsPill ||
+                dozingMedia ||
+                (nowBarEnabled && dozing && peeking) ||
+                (replacesAodIcons && dozing && hasNotifications)
 
     /** The now bar has the player: folded, or playing on the ambient display. */
     val nowBarHasMedia: Boolean
