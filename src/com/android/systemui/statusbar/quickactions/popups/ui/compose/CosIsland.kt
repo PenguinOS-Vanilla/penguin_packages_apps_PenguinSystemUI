@@ -263,17 +263,8 @@ internal fun CosIslandShell(
                             Color.Black,
                             cornerRadius = CornerRadius(size.height / 2f),
                         )
+                        // Pitch black with no rim: the island is there to hide the camera.
                         drawContent()
-                        val stroke = CosIsland.StrokeWidth.toPx()
-                        if (size.minDimension > stroke * 2) {
-                            drawRoundRect(
-                                CosIsland.StrokeColor,
-                                topLeft = Offset(stroke / 2f, stroke / 2f),
-                                size = Size(size.width - stroke, size.height - stroke),
-                                cornerRadius = CornerRadius((size.height - stroke) / 2f),
-                                style = Stroke(stroke),
-                            )
-                        }
                     },
         ) { measurables, _ ->
             val placeable =

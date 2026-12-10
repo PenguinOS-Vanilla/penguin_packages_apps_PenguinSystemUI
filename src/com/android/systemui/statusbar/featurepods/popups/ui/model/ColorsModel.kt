@@ -105,8 +105,8 @@ sealed interface ColorsModel {
 
     /** A dark, pill-shaped treatment for the centered dynamic island. */
     data object DynamicIsland : ColorsModel {
-        private val baseBackground = Color(0xE6000000)
-        private val expandedBackground = Color(0xF2000000)
+        private val baseBackground = Color.Black
+        private val expandedBackground = Color.Black
 
         @Composable
         override fun chipBackground(isPopupShown: Boolean, colorScheme: ColorScheme): Color =

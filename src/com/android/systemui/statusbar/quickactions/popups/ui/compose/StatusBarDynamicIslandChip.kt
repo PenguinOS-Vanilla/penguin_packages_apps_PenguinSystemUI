@@ -186,16 +186,6 @@ fun StatusBarDynamicIslandChip(
 
     val collapseState = rememberDynamicIslandCollapseState(viewModel.isPopupShown)
     val cosMedia = (viewModel.popupContent as? PopupContentModel.Media)?.takeIf { cos }?.model
-    val cosArtTint =
-        if (cosMedia != null) {
-            rememberCosArtTint(
-                remember(cosMedia.artworkIcon) {
-                    (cosMedia.artworkIcon as? IconModel.Loaded)?.drawable
-                }
-            )
-        } else {
-            Color.Transparent
-        }
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val pressScale by
@@ -227,8 +217,6 @@ fun StatusBarDynamicIslandChip(
                                     else CosIsland.MinWidth) * widthScale,
                                 max = CosIsland.MaxWidth * widthScale,
                             )
-                            // The tint is inside the capsule, not a box over its rounded ends.
-                            .background(cosArtTint, RoundedCornerShape(50))
                     } else {
                         Modifier.defaultMinSize(minHeight = 32.dp)
                             .widthIn(
@@ -466,7 +454,8 @@ private fun UtilityStatusIslandChip(
             )
     // A wider island grows both sides alike, so the icon keeps to the start, the text to the
     // end and the camera gap stays where it was.
-    val sideExtra = connectedIslandWidth * (widthScale - 1f) / 2f
+    // They never shrink below the default: the icon side has no room to give.
+    val sideExtra = connectedIslandWidth * (widthScale - 1f).coerceAtLeast(0f) / 2f
     val utilityText =
         when (val popupContent = viewModel.popupContent) {
             is PopupContentModel.ScreenRecord ->
@@ -789,7 +778,7 @@ private fun Modifier.widenedBy(scale: Float): Modifier =
         layout(placeable.width, placeable.height) { placeable.place(0, 0) }
     }
 
-/** How much wider the Penguin island is drawn (Settings, 100-140%); never narrower. */
+/** How wide the Penguin island is drawn against its default (Settings, 70-140%). */
 @Composable
 internal fun rememberPenguinIslandWidthScale(): Float {
     val context = LocalContext.current
@@ -798,7 +787,7 @@ internal fun rememberPenguinIslandWidthScale(): Float {
                 observeDynamicIslandScale(context, DynamicIslandFeatureSettings.PENGUIN_WIDTH_SCALE)
             }
             .collectAsState(initial = 1f)
-    return scale.coerceAtLeast(1f)
+    return scale
 }
 
 private val CameraSplitSpacing = 8.dp
