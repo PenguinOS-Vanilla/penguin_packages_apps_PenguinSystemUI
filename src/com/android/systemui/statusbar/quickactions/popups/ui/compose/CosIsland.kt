@@ -104,7 +104,9 @@ internal fun CosIslandShell(
     val heightPx = with(density) { CosIsland.height(hole, tall).toPx() }
     val extraPx = with(density) { CosIsland.ExtraWidth.toPx() }
     val switchPx = with(density) { CosIsland.SwitchWidth.toPx() }
-    val maxWidthPx = with(density) { CosIsland.MaxWidth.roundToPx() }
+    // The Penguin island width setting lets the chip inside grow past the usual maximum.
+    val widthScale = rememberPenguinIslandWidthScale()
+    val maxWidthPx = with(density) { (CosIsland.MaxWidth * widthScale).roundToPx() }
     val blurPx = with(density) { CosIsland.ContentBlur.toPx() }
 
     val width = remember { Animatable(0f) }

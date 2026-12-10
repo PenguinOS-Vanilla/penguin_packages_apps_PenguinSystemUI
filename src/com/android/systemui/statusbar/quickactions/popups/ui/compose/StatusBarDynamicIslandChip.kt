@@ -84,6 +84,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.runtime.collectAsState
+import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings
+import com.android.systemui.statusbar.featurepods.popups.shared.DynamicIslandFeatureSettings.observeDynamicIslandScale
+import kotlin.math.roundToInt
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.android.systemui.common.shared.model.Icon as IconModel
@@ -137,12 +145,14 @@ fun StatusBarDynamicIslandChip(
         view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
         mediaOpenApp?.invoke()
     }
+    val widthScale = rememberPenguinIslandWidthScale()
     if (!cos && viewModel.popupContent.isUtilityStatusContent() && viewModel.icons.isNotEmpty()) {
         UtilityStatusIslandChip(
             viewModel = viewModel,
             onTap = hapticOnTap,
             cutoutSpec = cutoutSpec,
             chipContentColor = chipContentColor,
+            widthScale = widthScale,
             modifier = modifier.then(boundsModifier),
         )
         return
@@ -204,6 +214,7 @@ fun StatusBarDynamicIslandChip(
     CameraSplitRow(
         leadingCount = viewModel.icons.size,
         cameraGap = cosCameraGap,
+        widthScale = widthScale,
         modifier =
             modifier
                 .then(boundsModifier)
@@ -212,17 +223,17 @@ fun StatusBarDynamicIslandChip(
                         Modifier.height(CosIsland.height(cutoutSpec.holeSize, viewModel.isCallChip()))
                             .widthIn(
                                 min =
-                                    if (viewModel.isCallChip()) CosIsland.CallMinWidth
-                                    else CosIsland.MinWidth,
-                                max = CosIsland.MaxWidth,
+                                    (if (viewModel.isCallChip()) CosIsland.CallMinWidth
+                                    else CosIsland.MinWidth) * widthScale,
+                                max = CosIsland.MaxWidth * widthScale,
                             )
                             // The tint is inside the capsule, not a box over its rounded ends.
                             .background(cosArtTint, RoundedCornerShape(50))
                     } else {
                         Modifier.defaultMinSize(minHeight = 32.dp)
                             .widthIn(
-                                min = compactWidth ?: 0.dp,
-                                max = compactWidth ?: CompactIslandMaxWidth,
+                                min = (compactWidth ?: 0.dp) * widthScale,
+                                max = (compactWidth ?: CompactIslandMaxWidth) * widthScale,
                             )
                             .graphicsLayer {
                                 scaleX = collapseState.scaleX * pressScale
@@ -393,6 +404,7 @@ private fun UtilityStatusIslandChip(
     onTap: () -> Unit,
     cutoutSpec: DynamicIslandCutoutSpec,
     chipContentColor: Color,
+    widthScale: Float = 1f,
     modifier: Modifier = Modifier,
 ) {
     val collapseState = rememberDynamicIslandCollapseState(viewModel.isPopupShown)
@@ -452,6 +464,9 @@ private fun UtilityStatusIslandChip(
                 (if (omitCameraGap) 0.dp else CompactUtilityConnectedIslandMinWidth),
                 CompactUtilityConnectedIslandMaxWidth,
             )
+    // A wider island grows both sides alike, so the icon keeps to the start, the text to the
+    // end and the camera gap stays where it was.
+    val sideExtra = connectedIslandWidth * (widthScale - 1f) / 2f
     val utilityText =
         when (val popupContent = viewModel.popupContent) {
             is PopupContentModel.ScreenRecord ->
@@ -482,9 +497,10 @@ private fun UtilityStatusIslandChip(
                 )
                 .then(
                     if (isFlashlight) {
-                        Modifier.width(IntrinsicSize.Max)
+                        if (widthScale > 1f) Modifier.widenedBy(widthScale)
+                        else Modifier.width(IntrinsicSize.Max)
                     } else {
-                        Modifier.width(connectedIslandWidth)
+                        Modifier.width(connectedIslandWidth + sideExtra * 2)
                     }
                 )
                 .then(if (isSystemEvent) Modifier.semantics {
@@ -506,7 +522,7 @@ private fun UtilityStatusIslandChip(
                 (if (isFlashlight) {
                     Modifier.weight(1f)
                 } else {
-                    Modifier.width(if (isSystemEvent) rightSegmentWidth else 30.dp)
+                    Modifier.width((if (isSystemEvent) rightSegmentWidth else 30.dp) + sideExtra)
                 })
                     .padding(start = if (isSystemEvent) 12.dp else 10.dp),
             contentAlignment = Alignment.CenterStart,
@@ -537,7 +553,8 @@ private fun UtilityStatusIslandChip(
         Spacer(modifier = Modifier.width(cameraGapWidth))
         Box(
             modifier =
-                (if (isFlashlight) Modifier.weight(1f) else Modifier.width(rightSegmentWidth))
+                (if (isFlashlight) Modifier.weight(1f)
+                else Modifier.width(rightSegmentWidth + sideExtra))
                     .padding(
                         start = 6.dp,
                         top = 7.dp,
@@ -650,8 +667,13 @@ private fun CameraSplitRow(
     modifier: Modifier,
     horizontalArrangement: Arrangement.Horizontal,
     verticalAlignment: Alignment.Vertical,
+    widthScale: Float = 1f,
     content: @Composable () -> Unit,
 ) {
+    if (cameraGap == null && widthScale > 1f) {
+        EdgeSpreadRow(widthScale = widthScale, modifier = modifier, content = content)
+        return
+    }
     if (cameraGap == null) {
         Row(
             modifier = modifier,
@@ -684,7 +706,11 @@ private fun CameraSplitRow(
         val leading = measureSide(measurables.take(leadingCount))
         val trailing = measureSide(measurables.drop(leadingCount))
         val side = maxOf(leading.span(), trailing.span())
-        val width = (side * 2 + gapPx).coerceIn(constraints.minWidth, constraints.maxWidth)
+        // A wider island keeps each side pinned to its edge, with the gap still centred.
+        val natural = side * 2 + gapPx
+        val width =
+            maxOf((natural * widthScale).roundToInt(), natural)
+                .coerceIn(constraints.minWidth, constraints.maxWidth)
         val height =
             (leading + trailing).maxOfOrNull { it.height }
                 ?.coerceIn(constraints.minHeight, constraints.maxHeight)
@@ -703,6 +729,76 @@ private fun CameraSplitRow(
             }
         }
     }
+}
+
+/**
+ * The island's content at its natural spacing, made [widthScale] times as wide: the first child
+ * keeps to the start and the last to the end, as at the default width, and the extra width is
+ * shared between the gaps. A lone child stays centred.
+ */
+@Composable
+private fun EdgeSpreadRow(
+    widthScale: Float,
+    modifier: Modifier,
+    content: @Composable () -> Unit,
+) {
+    Layout(content = content, modifier = modifier) { measurables, constraints ->
+        val spacingPx = CameraSplitSpacing.roundToPx()
+        var remaining = constraints.maxWidth
+        val placeables =
+            measurables.map { measurable ->
+                measurable
+                    .measure(
+                        Constraints(
+                            maxWidth = remaining.coerceAtLeast(0),
+                            maxHeight = constraints.maxHeight,
+                        )
+                    )
+                    .also { remaining -= it.width + spacingPx }
+            }
+        val natural =
+            placeables.sumOf { it.width } + spacingPx * (placeables.size - 1).coerceAtLeast(0)
+        val width = constraints.constrainWidth(maxOf((natural * widthScale).roundToInt(), natural))
+        val height = constraints.constrainHeight(placeables.maxOfOrNull { it.height } ?: 0)
+        val extra =
+            if (placeables.size > 1) (width - natural).coerceAtLeast(0) / (placeables.size - 1)
+            else 0
+        layout(width, height) {
+            if (placeables.size == 1) {
+                val only = placeables.first()
+                only.placeRelative((width - only.width) / 2, (height - only.height) / 2)
+                return@layout
+            }
+            var x = 0
+            placeables.forEachIndexed { index, placeable ->
+                // The last child is placed from the end so rounding never leaves it short.
+                val left = if (index == placeables.lastIndex) width - placeable.width else x
+                placeable.placeRelative(left, (height - placeable.height) / 2)
+                x += placeable.width + spacingPx + extra
+            }
+        }
+    }
+}
+
+/** Measures at the natural (intrinsic) width, then lays out [scale] times as wide. */
+private fun Modifier.widenedBy(scale: Float): Modifier =
+    layout { measurable, constraints ->
+        val natural = measurable.maxIntrinsicWidth(constraints.maxHeight)
+        val width = constraints.constrainWidth((natural * scale).roundToInt())
+        val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+        layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+    }
+
+/** How much wider the Penguin island is drawn (Settings, 100-140%); never narrower. */
+@Composable
+internal fun rememberPenguinIslandWidthScale(): Float {
+    val context = LocalContext.current
+    val scale by
+        remember {
+                observeDynamicIslandScale(context, DynamicIslandFeatureSettings.PENGUIN_WIDTH_SCALE)
+            }
+            .collectAsState(initial = 1f)
+    return scale.coerceAtLeast(1f)
 }
 
 private val CameraSplitSpacing = 8.dp

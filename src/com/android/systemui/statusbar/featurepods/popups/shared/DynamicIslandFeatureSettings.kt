@@ -56,6 +56,8 @@ object DynamicIslandFeatureSettings {
     const val LIVE_SCORES = "status_bar_dynamic_island_live_scores"
     const val SHOW_LYRICS = "status_bar_dynamic_island_lyrics"
     const val WIDTH_SCALE = "status_bar_dynamic_island_width_scale"
+    /** Penguin island only: widens the capsule while its content keeps to the edges. */
+    const val PENGUIN_WIDTH_SCALE = "status_bar_dynamic_island_penguin_width_scale"
     const val HEIGHT_SCALE = "status_bar_dynamic_island_height_scale"
     const val POPUP_COLOR_MODE = "status_bar_dynamic_island_popup_color_mode"
     const val LOCKSCREEN = "status_bar_dynamic_island_lockscreen"
