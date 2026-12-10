@@ -229,7 +229,7 @@ private fun PenguinMediaCardContent(
                 MediaCardContainer(
                     card,
                     RoundedCornerShape(ExpandedCorner),
-                    openOnlyWhilePlaying = true,
+                    openAppOnly = true,
                 ) {
                     ExpandedMediaPlayer(card, dots)
                 }
@@ -424,7 +424,7 @@ private fun LargeMediaCard(
     height: Dp,
     dots: @Composable () -> Unit,
 ) {
-    MediaCardContainer(card, RoundedCornerShape(ArtworkCorner), openOnlyWhilePlaying = true) {
+    MediaCardContainer(card, RoundedCornerShape(ArtworkCorner), openAppOnly = true) {
         Column(
             modifier =
                 Modifier.fillMaxWidth()
@@ -512,7 +512,7 @@ private fun TallMediaCard(
 ) {
     // A media page of its own: the expanded player's (iOS) layout at the page's height. The art
     // is the largest square that fits; sized from the height alone it outgrew the card's width.
-    MediaCardContainer(card, RoundedCornerShape(ExpandedCorner), openOnlyWhilePlaying = true) {
+    MediaCardContainer(card, RoundedCornerShape(ExpandedCorner), openAppOnly = true) {
         Column(
             modifier =
                 Modifier.fillMaxWidth()
@@ -1040,7 +1040,7 @@ private fun AppLogoWithProgress(icon: CommonIcon, progress: Float) {
 private fun MediaCardContainer(
     card: MediaCardViewModel,
     shape: Shape,
-    openOnlyWhilePlaying: Boolean = false,
+    openAppOnly: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     if (!LocalMediaCardInteractive.current) {
@@ -1048,12 +1048,8 @@ private fun MediaCardContainer(
         return
     }
     // A player already at full size (a media page of its own, or the expanded player) has
-    // nothing to grow into: a tap opens the playing app, and does nothing while paused.
-    if (openOnlyWhilePlaying) {
-        if (card.playPauseAction?.state != MediaSessionState.Playing) {
-            content()
-            return
-        }
+    // nothing to grow into: a tap opens the app, playing or paused.
+    if (openAppOnly) {
         val expandable = remember { Expandable.empty() }
         Expandable(
             expandable = expandable,
