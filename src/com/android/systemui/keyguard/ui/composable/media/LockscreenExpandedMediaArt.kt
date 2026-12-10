@@ -228,7 +228,7 @@ fun LockscreenExpandedMediaArt(
     val coverAlpha by animateFloatAsState(if (tallRendering) 0f else 1f, label = "cover")
     // Folding in from the compact player, the artwork fades in with the pill.
     val reveal = {
-        if (!state.expandedTarget && state.nowBarFraction > 0f) state.nowBarReveal else 1f
+        if (!state.expandedTarget && state.nowBarFraction > 0f) state.foldReveal else 1f
     }
 
     var origin by remember { mutableStateOf(Offset.Zero) }

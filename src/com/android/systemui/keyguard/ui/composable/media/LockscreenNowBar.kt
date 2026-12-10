@@ -46,6 +46,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,8 +69,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.android.compose.ui.graphics.painter.rememberDrawablePainter
 import com.android.systemui.media.remedia.ui.viewmodel.MediaCardViewModel
+import com.android.systemui.penguin.LockscreenStack
 import kotlin.math.abs
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 
 private val PillHeight = 52.dp
 private val PillMaxWidth = 260.dp
@@ -89,17 +92,27 @@ private const val PAGE_NOTIFICATIONS = 1
 /** One lock screen notification as the now bar shows it: its app and that app's icon. */
 data class NowBarNotification(val key: String, val packageName: String, val icon: Icon?)
 
-/** The COS-style now bar: the player and notifications folded into one pill. */
+/**
+ * The COS-style now bar: the player and notifications folded into one pill. Without the player it
+ * holds the lock screen pill's notifications, and on the ambient display it shows while media plays
+ * and when a notification comes in.
+ */
 @Composable
 fun LockscreenNowBar(loaded: List<NowBarNotification>?, modifier: Modifier = Modifier) {
     val state = LockscreenMediaExpansion
-    val card = state.card ?: return
-    val notifications = loaded.orEmpty()
     var page by remember { mutableIntStateOf(PAGE_MEDIA) }
-    val hasNotifications = notifications.isNotEmpty()
-    val shownPage = if (hasNotifications) page else PAGE_MEDIA
-    val showsArt by remember { derivedStateOf { state.nowBarShowsArt } }
-    DisposableEffect(Unit) { onDispose { state.nowBarBounds = Rect.Zero } }
+    DisposableEffect(Unit) {
+        onDispose {
+            state.nowBarBounds = Rect.Zero
+            state.peeking = false
+        }
+    }
+    LaunchedEffect(Unit) {
+        snapshotFlow { state.nowBarShown }
+            .collectLatest {
+                state.nowBarShowProgress.animateTo(if (it) 1f else 0f, state.NowBarSpec)
+            }
+    }
 
     // Like COS, a notification that arrives while folded shows its app for a moment.
     // The list settles over the first moments after the pill appears; that is not an arrival.
@@ -116,9 +129,37 @@ fun LockscreenNowBar(loaded: List<NowBarNotification>?, modifier: Modifier = Mod
     LaunchedEffect(peeks) {
         if (peeks == 0) return@LaunchedEffect
         page = PAGE_NOTIFICATIONS
-        delay(PEEK_MS)
+        state.peeking = true
+        try {
+            delay(PEEK_MS)
+        } finally {
+            state.peeking = false
+        }
         page = PAGE_MEDIA
     }
+
+    val folded by remember { derivedStateOf { state.nowBarFolded } }
+    val showing by remember { derivedStateOf { state.nowBarShowProgress.value > 0f } }
+    val card = state.card
+    val hasMedia = card != null && state.nowBarHasMedia
+    if (!(folded && hasMedia) && !showing) return
+    // Unfolded, the pill's own notifications; the whole list once the player folds or one comes in.
+    val pillKeys = state.pillKeys
+    val notifications =
+        loaded.orEmpty().let { all ->
+            if (hasMedia || state.peeking || pillKeys.isEmpty()) all
+            else all.filter { it.key in pillKeys }
+        }
+    val hasNotifications = notifications.isNotEmpty()
+    val shownPage =
+        when {
+            !hasMedia -> PAGE_NOTIFICATIONS
+            hasNotifications -> page
+            else -> PAGE_MEDIA
+        }
+    val showsArt by remember { derivedStateOf { state.nowBarShowsArt } }
+    // Without the player, the pill opens the notifications like the lock screen pill did.
+    val open = { if (hasMedia) state.restore() else LockscreenStack.expand() }
 
     Box(
         modifier
@@ -133,7 +174,7 @@ fun LockscreenNowBar(loaded: List<NowBarNotification>?, modifier: Modifier = Mod
             .height(PillHeight)
             .onGloballyPositioned { state.nowBarBounds = it.boundsInWindow() }
             .clip(CircleShape)
-            .pointerInput(hasNotifications) {
+            .pointerInput(hasNotifications, hasMedia) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     var total = Offset.Zero
@@ -147,14 +188,18 @@ fun LockscreenNowBar(loaded: List<NowBarNotification>?, modifier: Modifier = Mod
                         change.consume()
                     }
                     when {
-                        abs(total.y) > abs(total.x) -> if (total.y < 0f) state.restore()
-                        hasNotifications ->
+                        abs(total.y) > abs(total.x) -> if (total.y < 0f) open()
+                        hasMedia && hasNotifications ->
                             page = if (page == PAGE_MEDIA) PAGE_NOTIFICATIONS else PAGE_MEDIA
                     }
                 }
             }
-            .clickable { state.restore() }
-            .semantics { contentDescription = "${card.title}, ${card.subtitle}" },
+            .clickable { open() }
+            .semantics {
+                if (hasMedia && card != null) {
+                    contentDescription = "${card.title}, ${card.subtitle}"
+                }
+            },
         contentAlignment = Alignment.Center,
     ) {
         // Frosted: the artwork behind is already blurred; the wallpaper gets a blur of its own.
@@ -182,7 +227,8 @@ fun LockscreenNowBar(loaded: List<NowBarNotification>?, modifier: Modifier = Mod
             },
             label = "NowBarPage",
         ) { shown ->
-            if (shown == PAGE_MEDIA) MediaPage(card) else NotificationsPage(notifications)
+            if (shown == PAGE_MEDIA && card != null) MediaPage(card)
+            else NotificationsPage(notifications)
         }
     }
 }

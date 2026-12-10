@@ -46,6 +46,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.android.systemui.common.shared.model.Icon
+import com.android.systemui.media.remedia.shared.model.MediaSessionState
 import com.android.systemui.media.remedia.ui.viewmodel.MediaCardViewModel
 import com.android.systemui.penguin.LockscreenStack
 import kotlin.math.roundToInt
@@ -67,6 +68,21 @@ object LockscreenMediaExpansion {
         private set
 
     val nowBarProgress = Animatable(0f)
+
+    /** The lock screen pill's notifications go into the now bar instead. */
+    var nowBarPillEnabled by mutableStateOf(true)
+        private set
+
+    /** Keys of the notifications in the lock screen pill; empty while it has none. */
+    var pillKeys by mutableStateOf<List<String>>(emptyList())
+
+    var dozing by mutableStateOf(false)
+
+    /** Set while the now bar shows a notification that came in on the ambient display. */
+    var peeking by mutableStateOf(false)
+
+    /** How far the now bar shows without the player folded: holding the pill, or dozing. */
+    val nowBarShowProgress = Animatable(0f)
 
     /** The folded artwork can be turned off, leaving the wallpaper behind the now bar. */
     var nowBarArtEnabled by mutableStateOf(true)
@@ -143,8 +159,31 @@ object LockscreenMediaExpansion {
         get() = nowBarFraction >= 0.5f
 
     /** How far the second half of the fold has faded the pill and artwork in. */
-    val nowBarReveal: Float
+    val foldReveal: Float
         get() = ((nowBarFraction - 0.5f) * 2f).coerceIn(0f, 1f)
+
+    /** How far the pill is faded in, folded or not. */
+    val nowBarReveal: Float
+        get() = maxOf(foldReveal, nowBarShowProgress.value.coerceIn(0f, 1f))
+
+    /** How far the now bar covers the indication text it sits in place of. */
+    val nowBarCover: Float
+        get() = maxOf((nowBarFraction * 2f).coerceAtMost(1f), nowBarShowProgress.value)
+
+    val holdsPill: Boolean
+        get() = nowBarEnabled && nowBarPillEnabled && pillKeys.isNotEmpty()
+
+    /** On the ambient display the now bar shows while media plays. */
+    val dozingMedia: Boolean
+        get() = nowBarEnabled && dozing && card?.playPauseAction?.state == MediaSessionState.Playing
+
+    /** The now bar shows without the player folded into it. */
+    val nowBarShown: Boolean
+        get() = holdsPill || dozingMedia || (nowBarEnabled && dozing && peeking)
+
+    /** The now bar has the player: folded, or playing on the ambient display. */
+    val nowBarHasMedia: Boolean
+        get() = card != null && (nowBarFolded || dozingMedia)
 
     /** Either way of showing the large artwork is turned on. */
     val artEnabled: Boolean
@@ -253,6 +292,13 @@ object LockscreenMediaExpansion {
                         1,
                         UserHandle.USER_CURRENT,
                     ) != 0
+                nowBarPillEnabled =
+                    Settings.System.getIntForUser(
+                        contentResolver,
+                        NOW_BAR_PILL,
+                        1,
+                        UserHandle.USER_CURRENT,
+                    ) != 0
                 nowBarArtEnabled =
                     Settings.System.getIntForUser(
                         contentResolver,
@@ -280,6 +326,7 @@ object LockscreenMediaExpansion {
                     NOW_BAR,
                     NOW_BAR_MINIMIZED,
                     NOW_BAR_ART,
+                    NOW_BAR_PILL,
                 )
                 .forEach {
                     contentResolver.registerContentObserver(
@@ -296,6 +343,7 @@ object LockscreenMediaExpansion {
     private const val NOW_BAR = "ls_now_bar"
     private const val NOW_BAR_MINIMIZED = "ls_now_bar_minimized"
     private const val NOW_BAR_ART = "ls_now_bar_art"
+    private const val NOW_BAR_PILL = "ls_now_bar_notifications"
 
     /** ColorOS folds the cards into the pill in about a third of a second, then shows the pill. */
     internal val NowBarSpec = tween<Float>(durationMillis = 550, easing = FastOutSlowInEasing)

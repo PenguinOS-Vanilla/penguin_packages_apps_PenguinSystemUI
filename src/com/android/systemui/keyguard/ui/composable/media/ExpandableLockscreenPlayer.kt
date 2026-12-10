@@ -21,6 +21,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -40,11 +41,12 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.compose.ui.zIndex
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.android.systemui.media.remedia.ui.compose.MediaUiBehavior
 import com.android.systemui.media.remedia.ui.viewmodel.MediaViewModel
 import com.android.systemui.notifications.ui.composable.LocalLockscreenStackTopListener
 import com.android.systemui.penguin.LockscreenPlayer
+import com.android.systemui.penguin.LockscreenStack
+import com.android.systemui.penguin.NowBarStack
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.notification.icon.domain.interactor.NotificationIconsInteractor
 import javax.inject.Inject
@@ -93,6 +95,18 @@ constructor(iconsInteractor: NotificationIconsInteractor) : LockscreenPlayer {
         LockscreenMediaExpansion.minimize()
     }
 
+    override val nowBarCover: Float
+        get() = LockscreenMediaExpansion.nowBarCover
+
+    override fun setDozing(dozing: Boolean) {
+        LockscreenMediaExpansion.dozing = dozing
+    }
+
+    @Composable
+    override fun DozingMedia(viewModelFactory: MediaViewModel.Factory, behavior: MediaUiBehavior) {
+        LockscreenDozingMedia(viewModelFactory, behavior)
+    }
+
     @Composable
     override fun ArtGestures() {
         LockscreenArtGestures()
@@ -100,8 +114,18 @@ constructor(iconsInteractor: NotificationIconsInteractor) : LockscreenPlayer {
 
     @Composable
     override fun NowBar(modifier: Modifier) {
+        // Not tied to the lifecycle: arrivals on the ambient display show in the now bar.
         val notifications by
-            nowBarNotifications.collectAsStateWithLifecycle<List<NowBarNotification>?>(null)
+            nowBarNotifications
+                .collectAsState<List<NowBarNotification>, List<NowBarNotification>?>(null)
+        val pillKeys by NowBarStack.pillKeys.collectAsState()
+        val stackExpanded by LockscreenStack.expanded.collectAsState()
+        val state = LockscreenMediaExpansion
+        SideEffect {
+            state.pillKeys = if (stackExpanded) emptyList() else pillKeys
+            NowBarStack.updateFoldsPill(state.nowBarEnabled && state.nowBarPillEnabled)
+        }
+        DisposableEffect(Unit) { onDispose { NowBarStack.updateFoldsPill(false) } }
         LockscreenNowBar(notifications, modifier)
     }
 

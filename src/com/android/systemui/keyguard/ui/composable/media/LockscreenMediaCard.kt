@@ -143,7 +143,7 @@ fun LockscreenMediaCard(
         LockscreenMediaExpansion.cardShown = true
         onDispose {
             LockscreenMediaExpansion.cardShown = false
-            LockscreenMediaExpansion.card = null
+            if (!LockscreenMediaExpansion.dozing) LockscreenMediaExpansion.card = null
         }
     }
     val pagerState = rememberPagerState(pageCount = { cards.size })
@@ -164,6 +164,30 @@ fun LockscreenMediaCard(
         modifier = modifier,
     ) { page ->
         MediaCard(cards[page], isSelected = page == pagerState.currentPage)
+    }
+}
+
+/** The card is hidden on the ambient display; this keeps the playing media for the now bar. */
+@Composable
+fun LockscreenDozingMedia(viewModelFactory: MediaViewModel.Factory, behavior: MediaUiBehavior) {
+    val context = LocalContext.current
+    val viewModel =
+        rememberViewModel("LockscreenDozingMedia") {
+            viewModelFactory.create(
+                context = context,
+                carouselVisibility = behavior.carouselVisibility,
+            )
+        }
+    val playing = viewModel.cards.firstOrNull {
+        it.playPauseAction?.state == MediaSessionState.Playing
+    }
+    SideEffect {
+        if (!LockscreenMediaExpansion.cardShown) LockscreenMediaExpansion.card = playing
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            if (!LockscreenMediaExpansion.cardShown) LockscreenMediaExpansion.card = null
+        }
     }
 }
 
