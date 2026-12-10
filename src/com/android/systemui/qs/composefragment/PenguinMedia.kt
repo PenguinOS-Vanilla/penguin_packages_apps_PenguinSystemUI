@@ -1421,11 +1421,37 @@ private fun NotPlayingPage(height: Dp) {
                 glyphSize = side * 0.3f,
             )
         }
-        NotPlayingTitle(MaterialTheme.typography.titleMedium)
+        // Same rows as TallMediaCard (title + subtitle line, scrub bar) so the placeholder is
+        // the same size as the artwork it stands in for.
+        Column {
+            NotPlayingTitle(MaterialTheme.typography.titleMedium)
+            Text(text = "", style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+        }
+        NotPlayingScrubBar()
         NotPlayingTransport(ControlSize + 8.dp, ExpandedPlaySize)
         MusicVolumeSlider()
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             NotPlayingOutputPill()
+        }
+    }
+}
+
+@Composable
+private fun NotPlayingScrubBar() {
+    val dim = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.fillMaxWidth().height(ScrubTouchHeight), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.fillMaxWidth()
+                    .height(6.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+            )
+        }
+        Row(Modifier.fillMaxWidth()) {
+            Text("--:--", color = dim, style = MaterialTheme.typography.labelSmall)
+            Spacer(Modifier.weight(1f))
+            Text("--:--", color = dim, style = MaterialTheme.typography.labelSmall)
         }
     }
 }
