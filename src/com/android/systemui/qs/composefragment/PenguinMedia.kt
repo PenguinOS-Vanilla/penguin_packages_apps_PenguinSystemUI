@@ -588,7 +588,7 @@ private fun PortraitExpandedMediaPlayer(card: MediaCardViewModel, dots: @Composa
             Box(Modifier.weight(1f)) { TrackText(card, MaterialTheme.typography.titleMedium) }
             Waveform(card)
         }
-        ScrubBar(card.navigation)
+        ScrubBar(card.navigation, reserve = true)
         Transport(card, card.navigation, ControlSize + 8.dp, ExpandedPlaySize)
         MusicVolumeSlider()
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { OutputPill(card) }
@@ -627,7 +627,7 @@ private fun LandscapeExpandedMediaPlayer(
                 Box(Modifier.weight(1f)) { TrackText(card, MaterialTheme.typography.titleMedium) }
                 Waveform(card)
             }
-            ScrubBar(card.navigation)
+            ScrubBar(card.navigation, reserve = true)
             Transport(card, card.navigation, ControlSize + 8.dp, ExpandedPlaySize)
             MusicVolumeSlider()
             Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { OutputPill(card) }
@@ -781,8 +781,13 @@ private fun ScrubBar(
     navigation: MediaNavigationViewModel,
     compact: Boolean = false,
     inline: Boolean = false,
+    reserve: Boolean = false,
 ) {
-    val showing = navigation as? MediaNavigationViewModel.Showing ?: return
+    val showing = navigation as? MediaNavigationViewModel.Showing
+    if (showing == null) {
+        if (reserve) IdleScrubBar()
+        return
+    }
     val currentShowing by rememberUpdatedState(showing)
     val interactive = LocalMediaCardInteractive.current
     var touching by remember { mutableStateOf(false) }
@@ -894,6 +899,25 @@ private fun ScrubBar(
             Spacer(Modifier.weight(1f))
             durationText()
         }
+    }
+}
+
+/**
+ * The scrub bar's place with an empty track, for a player with no position to show (one left
+ * idle). Without it that player's page was shorter and the expanded player jumped as it paged.
+ */
+@Composable
+private fun IdleScrubBar() {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.fillMaxWidth().height(ScrubTouchHeight), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier.fillMaxWidth()
+                    .height(6.dp)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f))
+            )
+        }
+        Text("", style = MaterialTheme.typography.labelSmall)
     }
 }
 
