@@ -95,7 +95,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.toSize
 import androidx.lifecycle.compose.LifecycleStartEffect
 import com.android.compose.animation.scene.ContentScope
-import kotlin.math.roundToInt
 import com.android.compose.animation.scene.OverlayKey
 import com.android.systemui.scene.shared.model.Overlays
 import com.android.systemui.scene.shared.model.Scenes
@@ -455,27 +454,9 @@ private fun ContentScope.PenguinGridPages(
     val pageHeight = penguinPageHeight(pages)
     val mediaShown = viewModel.showMedia && viewModel.hasMediaCards
     val pagerState = rememberPagerState(pageCount = { pages.size })
-    // Glide back to the first page as the panel closes, so a later page doesn't land on the
-    // quick tiles; it also reopens there.
+    // Keep the page while the panel leaves, so a close that is pulled back returns to it; the
+    // panel reopens on the first page.
     val hostNow by rememberUpdatedState(host)
-    LaunchedEffect(pagerState) {
-        var from = 0f
-        snapshotFlow { if (hostNow.leaving) hostNow.leftProgress() else null }
-            .collect { progress ->
-                if (progress == null) {
-                    from = 0f
-                    return@collect
-                }
-                if (progress >= 1f) closeExpansions()
-                if (from == 0f) {
-                    from = pagerState.currentPage + pagerState.currentPageOffsetFraction
-                    if (from == 0f) return@collect
-                }
-                val target = from * (1f - progress)
-                val page = target.roundToInt()
-                pagerState.scrollToPage(page, target - page)
-            }
-    }
     LaunchedEffect(panelVisible) { if (!panelVisible) pagerState.scrollToPage(0) }
     // A close that is pulled back, or a drag the shade takes over, can leave the pager between
     // pages; the page above then sits under the pager's top edge and its first row is cut off.
