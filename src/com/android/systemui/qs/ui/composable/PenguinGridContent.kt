@@ -1124,15 +1124,24 @@ private fun pagerEdgeFade(
     val top = item.positionInWindow().y
     val height = item.size.height.toFloat()
     if (height <= 0f) return 1f
-    val cut = maxOf(window.top - top, top + height - window.bottom)
-    if (cut <= 0f) return 1f
+    // Positive once the pager edge cuts into the item, negative while it is still inside.
+    val overlap = maxOf(window.top - top, top + height - window.bottom)
     // A tall slider is cut as soon as a square tile, so it fades by its width, not its height.
-    val span = minOf(height, item.size.width.toFloat()) * EdgeFadeSpan
-    return (1f - cut / span).coerceIn(0f, 1f)
+    val side = minOf(height, item.size.width.toFloat())
+    val lead = side * EdgeFadeLead
+    if (overlap <= -lead) return 1f
+    // Fade out before the edge reaches the item, so the flat cut is never seen at full alpha.
+    val faded = ((side * EdgeFadeEnd - overlap) / (side * EdgeFadeEnd + lead)).coerceIn(0f, 1f)
+    // Ease in with the swipe so items resting near the edge do not jump when it starts.
+    val swipe = (abs(state.currentPageOffsetFraction) * 5f).coerceIn(0f, 1f)
+    return 1f - (1f - faded) * swipe
 }
 
-/** How much of a tile's shorter side the pager's edge cuts off before it is faded out. */
-private const val EdgeFadeSpan = 0.5f
+/** How far inside the pager edge, as a share of a tile's shorter side, the fade starts. */
+private const val EdgeFadeLead = 0.5f
+
+/** How much of a tile's shorter side the pager edge cuts off once it is fully faded. */
+private const val EdgeFadeEnd = 0.2f
 
 /** Animates the height like animateContentSize, but leaves the content unclipped. */
 @Composable
