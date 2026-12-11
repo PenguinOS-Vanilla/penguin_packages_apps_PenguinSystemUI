@@ -24,9 +24,10 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.view.ContextThemeWrapper
-import androidx.compose.animation.animateContentSize
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.VectorConverter
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.clickable
@@ -74,6 +75,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.unit.constrainHeight
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
@@ -131,6 +137,7 @@ import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.filterNotNull
 
 object PenguinMediaExpansion {
@@ -514,13 +521,13 @@ private fun ContentScope.PenguinGridPages(
                 .thenIf(wideFit != null) { Modifier.onSizeChanged { wideFit?.bodyPx = it.height } }
                 .sysuiResTag("quick_settings_panel")
     ) {
-        // animateContentSize clips to its bounds, which cut the tile rows bowing past the panel
-        // during the panel switch; widen its clip by the switch overflow and pad the content back.
+        // The grid's height follows a sheet, folder or media card opening over it without
+        // clipping to the animated height, which cut the opening sheet flat at its bottom edge.
         Box(
             Modifier.fillMaxWidth()
                 .lunarisPagerOverflow()
                 .dynamicPadding(top = { -GridTopOverflow.roundToPx() })
-                .then(if (settled) Modifier.animateContentSize() else Modifier)
+                .then(if (settled) Modifier.animateHeightUnclipped() else Modifier)
                 .lunarisPageOverflow()
                 .padding(top = GridTopOverflow)
         ) {
@@ -600,7 +607,15 @@ private fun ContentScope.PenguinGridPages(
                 val inQqs = page == 0 && item.bottom <= QQS_ROWS
                 val cardKey = if (page == 0) penguinCardKey(item) else null
                 val baseGlass = if (combined && !inQqs) arrivingGlass else gridBlurAlpha
-                val pageGlass = remember(baseGlass, pageFade) { { baseGlass() * pageFade() } }
+                val itemPlaced = remember { arrayOfNulls<LayoutCoordinates>(1) }
+                val edgeFade =
+                    remember(pagerState, pagerWindow) {
+                        { pagerEdgeFade(pagerState, itemPlaced[0], pagerWindow.value) }
+                    }
+                val pageGlass =
+                    remember(baseGlass, pageFade, edgeFade) {
+                        { baseGlass() * pageFade() * edgeFade() }
+                    }
                 CompositionLocalProvider(
                     LocalGlassBlurAlpha provides
                         rememberSharedCardGlass(
@@ -616,7 +631,13 @@ private fun ContentScope.PenguinGridPages(
                     mediaShown = mediaShown,
                     interactable = interactable,
                     listening = { listening },
-                    modifier = if (cardKey != null) Modifier.element(cardKey) else Modifier,
+                    modifier =
+                        (if (cardKey != null) Modifier.element(cardKey) else Modifier)
+                            .onGloballyPositioned { itemPlaced[0] = it }
+                            .graphicsLayer {
+                                compositingStrategy = CompositingStrategy.ModulateAlpha
+                                alpha = edgeFade()
+                            },
                 )
                 }
             }
@@ -1088,6 +1109,52 @@ internal val PenguinPageSpacing = PenguinGridGap * 2
 private val GridTopOverflow = 16.dp
 
 private const val PageLeaveScale = 0.06f
+
+/**
+ * While a page turns, a tile crossing the pager's top or bottom edge fades out as the edge cuts
+ * into it, instead of showing a flat cut at an invisible border. At rest every tile is solid.
+ */
+private fun pagerEdgeFade(
+    state: PagerState,
+    item: LayoutCoordinates?,
+    window: Rect?,
+): Float {
+    if (state.currentPageOffsetFraction == 0f && !state.isScrollInProgress) return 1f
+    if (item == null || !item.isAttached || window == null) return 1f
+    val top = item.positionInWindow().y
+    val height = item.size.height.toFloat()
+    if (height <= 0f) return 1f
+    val cut = maxOf(window.top - top, top + height - window.bottom)
+    if (cut <= 0f) return 1f
+    // A tall slider is cut as soon as a square tile, so it fades by its width, not its height.
+    val span = minOf(height, item.size.width.toFloat()) * EdgeFadeSpan
+    return (1f - cut / span).coerceIn(0f, 1f)
+}
+
+/** How much of a tile's shorter side the pager's edge cuts off before it is faded out. */
+private const val EdgeFadeSpan = 0.5f
+
+/** Animates the height like animateContentSize, but leaves the content unclipped. */
+@Composable
+private fun Modifier.animateHeightUnclipped(): Modifier {
+    val height = remember { arrayOfNulls<Animatable<Int, AnimationVector1D>>(1) }
+    val scope = rememberCoroutineScope()
+    return layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints)
+        val target = placeable.height
+        val anim = height[0] ?: Animatable(target, Int.VectorConverter).also { height[0] = it }
+        if (anim.targetValue != target) {
+            scope.launch {
+                anim.animateTo(
+                    target,
+                    spring(stiffness = Spring.StiffnessMediumLow, visibilityThreshold = 1),
+                )
+            }
+        }
+        val shown = constraints.constrainHeight(anim.value)
+        layout(placeable.width, shown) { placeable.place(0, 0) }
+    }
+}
 
 /** How far [page] sits above the pager's rest position, in pages; negative below it. */
 private fun pagerOffset(state: PagerState, page: Int): Float =
