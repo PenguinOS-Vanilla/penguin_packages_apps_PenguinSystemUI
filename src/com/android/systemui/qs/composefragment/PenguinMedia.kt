@@ -550,10 +550,24 @@ private fun TallMediaCard(
 @Composable
 private fun ExpandedMediaPlayer(card: MediaCardViewModel, dots: @Composable () -> Unit) {
     val configuration = LocalConfiguration.current
-    if (configuration.screenWidthDp > configuration.screenHeightDp) {
-        LandscapeExpandedMediaPlayer(card, dots, configuration.screenHeightDp)
-        return
+    // Side by side only where the panel is wide enough for the controls beside the art; the
+    // narrow corner panel of a large screen stacks them even in landscape.
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        if (
+            configuration.screenWidthDp > configuration.screenHeightDp &&
+                maxWidth >= LandscapePlayerMinWidth
+        ) {
+            LandscapeExpandedMediaPlayer(card, dots, configuration.screenHeightDp, maxWidth)
+        } else {
+            PortraitExpandedMediaPlayer(card, dots)
+        }
     }
+}
+
+private val LandscapePlayerMinWidth = 480.dp
+
+@Composable
+private fun PortraitExpandedMediaPlayer(card: MediaCardViewModel, dots: @Composable () -> Unit) {
     Column(
         modifier =
             Modifier.fillMaxWidth()
@@ -587,8 +601,10 @@ private fun LandscapeExpandedMediaPlayer(
     card: MediaCardViewModel,
     dots: @Composable () -> Unit,
     screenHeightDp: Int,
+    width: androidx.compose.ui.unit.Dp,
 ) {
-    val artworkSize = (screenHeightDp * 0.55f).dp.coerceIn(120.dp, 280.dp)
+    val artworkSize =
+        (screenHeightDp * 0.55f).dp.coerceIn(120.dp, 280.dp).coerceAtMost(width * 0.42f)
     Row(
         modifier =
             Modifier.fillMaxWidth()

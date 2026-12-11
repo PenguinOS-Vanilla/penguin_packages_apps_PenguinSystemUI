@@ -46,6 +46,8 @@ import com.android.systemui.qs.shared.style.liquidGlassRim
 import com.android.systemui.qs.shared.style.panelStyle
 import com.android.systemui.qs.ui.viewmodel.QuickSettingsContainerViewModel
 import com.android.systemui.shade.ui.composable.ShadeStatusRow
+import com.android.systemui.qs.composefragment.glassSurface
+import com.android.systemui.qs.shared.style.liquidGlassOn
 
 private val ButtonSize = 44.dp
 
@@ -135,7 +137,10 @@ private fun GlassButton(icon: ImageVector, cos: Boolean = false, onClick: (Expan
         Expandable(
             controller =
                 rememberExpandableController(
-                    color = Color.White.copy(alpha = 0.12f),
+                    // The same Liquid Glass surface as the tiles, so the tint and frost
+                    // settings reach these buttons too.
+                    color = if (cos || !liquidGlassOn) Color.White.copy(alpha = 0.12f)
+                    else glassSurface(),
                     shape = CircleShape,
                 ),
             useModifierBasedImplementation = true,
