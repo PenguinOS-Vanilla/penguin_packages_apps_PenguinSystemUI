@@ -173,6 +173,8 @@ import javax.inject.Inject
 import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.Flow
 import com.android.systemui.qs.shared.style.LocalGlassClipTop
+import com.android.systemui.qs.shared.style.LocalGlassBlurAlpha
+import com.android.compose.animation.scene.content.state.TransitionState
 
 @Composable
 fun ContentScope.StyledShadeHeader(
@@ -216,6 +218,36 @@ fun ContentScope.StyledShadeHeader(
         )
         return@CompositionLocalProvider
     }
+    // The glass is a window blur region, which the alpha of the layers above it doesn't reach:
+    // fade it as QQS hands over to Quick Settings, or its cards stay as empty glass behind them.
+    val shadeGlass = LocalGlassBlurAlpha.current
+    val sceneState = layoutState
+    val qqsGlass =
+        remember(shadeGlass, sceneState) {
+            {
+                val shown =
+                    when (val t = sceneState.transitionState) {
+                        is TransitionState.Idle ->
+                            if (t.currentScene == Scenes.Shade) 1f else 0f
+                        is TransitionState.Transition ->
+                            when {
+                                t.fromContent == Scenes.Shade &&
+                                    t.toContent == Scenes.QuickSettings ->
+                                    qqsGlassLeft(t.progress)
+                                t.fromContent == Scenes.QuickSettings &&
+                                    t.toContent == Scenes.Shade ->
+                                    qqsGlassLeft(1f - t.progress)
+                                else -> 1f
+                            }
+                    }
+                shadeGlass() *
+                    shown *
+                    (QuickSettings.Elements.QuickQuickSettingsAndMedia.currentAlpha() ?: 1f)
+            }
+        }
+    CompositionLocalProvider(
+        LocalGlassBlurAlpha provides if (isDefaultStyle) shadeGlass else qqsGlass
+    ) {
     MediaAndQqsLayout(
         modifier =
             Modifier.element(QuickSettings.Elements.QuickQuickSettingsAndMedia)
@@ -630,7 +662,11 @@ fun ContentScope.StyledShadeHeader(
         },
     )
     }
+    }
 }
+
+/** The QQS glass left [toQs] of the way to Quick Settings, whose glass fades in over it. */
+private fun qqsGlassLeft(toQs: Float): Float = 1f - ((toQs - 0.55f) / 0.35f).coerceIn(0f, 1f)
 
 private const val QqsRows = 2
 private const val QQS_TOP_UP_COLUMNS = 4
@@ -700,6 +736,9 @@ private fun ContentScope.MediaAndQqsLayout(
         ) {
             myUiHeader()
             if (showMedia) myUiMedia()
+            // Where the grid starts in Quick Settings, so QS slides in from under this header
+            // and its cards cross-fade in one place instead of two.
+            GridAnchor()
         }
         return
     }
