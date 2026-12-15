@@ -167,6 +167,37 @@ fun LockscreenMediaCard(
     }
 }
 
+/**
+ * The lock screen's player card in the notification shade. It leaves the lock screen's expansion
+ * state alone: it does not expand, fold into the now bar or report its track, and it sits on the
+ * shade's glass instead of blurring the wallpaper.
+ */
+@Composable
+fun ShadeMediaCard(
+    viewModelFactory: MediaViewModel.Factory,
+    behavior: MediaUiBehavior,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val viewModel =
+        rememberViewModel("ShadeMediaCard") {
+            viewModelFactory.create(
+                context = context,
+                carouselVisibility = behavior.carouselVisibility,
+            )
+        }
+    val cards = viewModel.cards
+    if (cards.isEmpty()) return
+    val pagerState = rememberPagerState(pageCount = { cards.size })
+    LaunchedEffect(pagerState, cards.size) {
+        snapshotFlow { pagerState.settledPage }
+            .collect { if (it < cards.size) viewModel.onCardSelected(it) }
+    }
+    HorizontalPager(state = pagerState, pageSpacing = 12.dp, modifier = modifier) { page ->
+        MediaCard(cards[page], isSelected = page == pagerState.currentPage, inShade = true)
+    }
+}
+
 /** The card is hidden on the ambient display; this keeps the playing media for the now bar. */
 @Composable
 fun LockscreenDozingMedia(viewModelFactory: MediaViewModel.Factory, behavior: MediaUiBehavior) {
@@ -193,30 +224,39 @@ fun LockscreenDozingMedia(viewModelFactory: MediaViewModel.Factory, behavior: Me
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MediaCard(card: MediaCardViewModel, isSelected: Boolean) {
+private fun MediaCard(card: MediaCardViewModel, isSelected: Boolean, inShade: Boolean = false) {
     val seekColor = rememberCosMediaColor((card.background as? CommonIcon.Loaded)?.drawable)
     val style by rememberLockscreenMediaStyle()
     CompositionLocalProvider(LocalCosSeekColor provides seekColor) {
-        MediaCardBody(card, isSelected, style)
+        MediaCardBody(card, isSelected, style, inShade)
     }
 }
 
 @Composable
-private fun MediaCardBody(card: MediaCardViewModel, isSelected: Boolean, style: LockscreenMediaStyle) {
+private fun MediaCardBody(
+    card: MediaCardViewModel,
+    isSelected: Boolean,
+    style: LockscreenMediaStyle,
+    inShade: Boolean,
+) {
     val density = LocalDensity.current
-    val fraction = { LockscreenMediaExpansion.fraction }
-    val f = fraction()
+    // In the shade the card never expands.
+    val f = if (inShade) 0f else LockscreenMediaExpansion.fraction
     val glass = liquidGlassEnabled()
     val cos = rememberCosFeature(CosFeature.LockscreenMedia)
-    val blurAlpha = remember {
-        {
-            val state = LockscreenMediaExpansion
-            // The window blur is not part of the card's layer: it fades with the fold itself.
-            val folding = (1f - state.nowBarFraction * 2f).coerceAtLeast(0f)
-            if (state.fraction > 0f || !state.mediaVisible) 0f
-            else min(state.lockscreenAlpha, state.cardAlpha) * folding * state.overlayBlurAlpha *
-                // The clock region, and the card in it, fades as the expanded list covers it.
-                (1f - LockscreenStack.clockCover)
+    val blurAlpha: () -> Float = remember(inShade) {
+        if (inShade) {
+            { 1f }
+        } else {
+            {
+                val state = LockscreenMediaExpansion
+                // The window blur is not part of the card's layer: it fades with the fold itself.
+                val folding = (1f - state.nowBarFraction * 2f).coerceAtLeast(0f)
+                if (state.fraction > 0f || !state.mediaVisible) 0f
+                else min(state.lockscreenAlpha, state.cardAlpha) * folding * state.overlayBlurAlpha *
+                    // The clock region, and the card in it, fades as the expanded list covers it.
+                    (1f - LockscreenStack.clockCover)
+            }
         }
     }
     Expandable(
@@ -227,7 +267,7 @@ private fun MediaCardBody(card: MediaCardViewModel, isSelected: Boolean, style: 
         Box(
             Modifier.fillMaxWidth()
                 // Pulling the card down folds it and the notifications into the now bar.
-                .onPullDown({ LockscreenMediaExpansion.nowBarEnabled }) {
+                .onPullDown({ !inShade && LockscreenMediaExpansion.nowBarEnabled }) {
                     LockscreenMediaExpansion.minimize()
                 }
                 .clip(RoundedCornerShape(CardCorner))
@@ -251,7 +291,8 @@ private fun MediaCardBody(card: MediaCardViewModel, isSelected: Boolean, style: 
                             ),
                     )
             )
-        } else {
+        } else if (!inShade) {
+            // The shade's glass is already blurred behind the card.
             WallpaperBlur(
                 alpha = blurAlpha,
                 corner = CardCorner,
@@ -279,7 +320,7 @@ private fun MediaCardBody(card: MediaCardViewModel, isSelected: Boolean, style: 
             modifier =
                 Modifier.fillMaxWidth()
                     .onGloballyPositioned { coordinates ->
-                        if (!isSelected) return@onGloballyPositioned
+                        if (!isSelected || inShade) return@onGloballyPositioned
                         val pad = with(density) { CardPadding.toPx() }
                         val size = with(density) { ThumbnailSize.toPx() }
                         val x =
@@ -298,7 +339,7 @@ private fun MediaCardBody(card: MediaCardViewModel, isSelected: Boolean, style: 
                     .semantics { contentDescription = card.contentDescription }
                     .padding(CardPadding),
         ) {
-            Header(card, f, style)
+            Header(card, f, style, inShade)
             Spacer(Modifier.height(lerp(16f, 12f, f).dp))
             SeekBar(card)
             Spacer(Modifier.height(10.dp))
@@ -309,7 +350,12 @@ private fun MediaCardBody(card: MediaCardViewModel, isSelected: Boolean, style: 
 }
 
 @Composable
-private fun Header(card: MediaCardViewModel, f: Float, style: LockscreenMediaStyle) {
+private fun Header(
+    card: MediaCardViewModel,
+    f: Float,
+    style: LockscreenMediaStyle,
+    inShade: Boolean,
+) {
     // The album art style shows the artwork behind the whole card instead of a thumbnail.
     val showThumbnail = style != LockscreenMediaStyle.ALBUM_ART
     val artAtEnd = style == LockscreenMediaStyle.ONE_UI
@@ -319,10 +365,18 @@ private fun Header(card: MediaCardViewModel, f: Float, style: LockscreenMediaSty
         Box(
             modifier =
                 Modifier.size(thumbnail)
-                    .graphicsLayer { alpha = if (LockscreenMediaExpansion.fraction > 0f) 0f else 1f }
+                    .graphicsLayer {
+                        alpha = if (!inShade && LockscreenMediaExpansion.fraction > 0f) 0f else 1f
+                    }
                     .clip(RoundedCornerShape(ThumbnailCorner))
-                    .clickable { LockscreenMediaExpansion.toggle() }
-                    .semantics { contentDescription = "Expand media" }
+                    .then(
+                        if (inShade) {
+                            Modifier
+                        } else {
+                            Modifier.clickable { LockscreenMediaExpansion.toggle() }
+                                .semantics { contentDescription = "Expand media" }
+                        }
+                    )
         ) {
             Artwork(card.background, Modifier.fillMaxWidth().fillMaxHeight())
         }
@@ -336,7 +390,7 @@ private fun Header(card: MediaCardViewModel, f: Float, style: LockscreenMediaSty
             modifier =
                 Modifier.weight(1f)
                     .then(
-                        if (LockscreenMediaExpansion.expanded) {
+                        if (!inShade && LockscreenMediaExpansion.expanded) {
                             Modifier.pointerInput(Unit) {
                                 detectTapGestures { LockscreenMediaExpansion.collapse() }
                             }

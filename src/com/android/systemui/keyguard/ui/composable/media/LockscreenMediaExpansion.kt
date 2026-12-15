@@ -49,7 +49,9 @@ import com.android.systemui.common.shared.model.Icon
 import com.android.systemui.media.remedia.shared.model.MediaSessionState
 import com.android.systemui.media.remedia.ui.viewmodel.MediaCardViewModel
 import com.android.systemui.penguin.LockscreenStack
+import kotlin.math.PI
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 object LockscreenMediaExpansion {
     var enabled by mutableStateOf(false)
@@ -219,6 +221,17 @@ object LockscreenMediaExpansion {
                 canExpand &&
                 mediaVisible &&
                 artwork != null
+
+    /** How far the large artwork covers the wallpaper, expanded or folded into the now bar. */
+    val artCover: Float
+        get() = maxOf(fraction, if (nowBarShowsArt) foldReveal * artFade.value else 0f)
+
+    /**
+     * Peaks halfway through a fold, when the card reaches the now bar, which gives under it like
+     * a drop landing in water.
+     */
+    val nowBarCatch: Float
+        get() = if (card == null) 0f else sin(PI.toFloat() * nowBarFraction)
 
     /** Once folded halfway, the now bar decides about the artwork. */
     val target: Boolean

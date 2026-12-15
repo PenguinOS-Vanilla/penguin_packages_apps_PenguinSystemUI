@@ -5,6 +5,7 @@
 
 package com.android.systemui.keyguard.ui.composable.media
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -30,8 +31,11 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
@@ -58,6 +62,12 @@ private val PillMargin = 16.dp
 
 // The gap ConstrainedNotificationStack keeps under the stack, above the lock icon.
 private val StackBottomGap = 16.dp
+
+// Space kept between the clock and the media card under it.
+private val ClockMediaGap = 12.dp
+
+// A tall clock is never scaled below this, however little room is left.
+private const val MinClockFit = 0.45f
 
 class ExpandableLockscreenPlayer
 @Inject
@@ -139,6 +149,11 @@ constructor(iconsInteractor: NotificationIconsInteractor) : LockscreenPlayer {
     }
 
     @Composable
+    override fun AmbientNotificationPulse(pulse: NowBarStack.AmbientPulse, modifier: Modifier) {
+        NowBarAmbientNotification(pulse, modifier)
+    }
+
+    @Composable
     override fun ObserveSettings() {
         LockscreenMediaExpansion.ObserveSettings()
     }
@@ -158,6 +173,15 @@ constructor(iconsInteractor: NotificationIconsInteractor) : LockscreenPlayer {
             behavior = behavior,
             modifier = modifier,
         )
+    }
+
+    @Composable
+    override fun ShadeCard(
+        viewModelFactory: MediaViewModel.Factory,
+        behavior: MediaUiBehavior,
+        modifier: Modifier,
+    ) {
+        ShadeMediaCard(viewModelFactory = viewModelFactory, behavior = behavior, modifier = modifier)
     }
 
     @Composable
@@ -216,7 +240,18 @@ constructor(iconsInteractor: NotificationIconsInteractor) : LockscreenPlayer {
         val artWeight = expansion * (1f - pillShare * notifications * if (folded) 0f else 1f)
         val collapseOnTap =
             Modifier.pointerInput(Unit) { detectTapGestures { LockscreenMediaExpansion.collapse() } }
-        Box(Modifier.collapsible { 1f - LockscreenMediaExpansion.fraction.within(0f, 0.6f) }) {
+        // A tall clock (the dynamic or a custom one) shrinks to leave the card and a row of
+        // notifications their room under it, instead of the card running into its digits.
+        var mediaHeight by remember { mutableFloatStateOf(0f) }
+        val clockReserve =
+            with(LocalDensity.current) {
+                ClockMediaGap.toPx() +
+                    if (notificationsActive) pillSlot else StackBottomGap.toPx()
+            }
+        Box(
+            Modifier.collapsible { 1f - LockscreenMediaExpansion.fraction.within(0f, 0.6f) }
+                .fitClockAbove { mediaHeight + clockReserve }
+        ) {
             clock()
         }
         if (expansion > 0f) {
@@ -249,7 +284,10 @@ constructor(iconsInteractor: NotificationIconsInteractor) : LockscreenPlayer {
         // The card is moved down onto the stack, over the notifications laid out after it, so it is
         // raised above them: otherwise their pull down handler takes every touch on its controls.
         Column(
-            Modifier.fillMaxWidth().zIndex(1f).offset {
+            Modifier.fillMaxWidth()
+                .zIndex(1f)
+                .onSizeChanged { mediaHeight = it.height.toFloat() }
+                .offset {
                 val alone = (notificationsHeight - stackBottomGap).coerceAtLeast(0f)
                 val onStack =
                     if (stackTop.isNaN() || slotTop.isNaN()) alone
@@ -266,6 +304,40 @@ constructor(iconsInteractor: NotificationIconsInteractor) : LockscreenPlayer {
                     .onSizeChanged { notificationsHeight = it.height.toFloat() }
                     .onGloballyPositioned { slotTop = it.positionInWindow().y }
             )
+        }
+    }
+}
+
+/**
+ * Scales the clock down, from its top centre, so that it and [reserve] pixels under it fit the
+ * height the column has left. The scale springs to its new value, so the clock eases out of the
+ * card's way as it appears.
+ */
+private fun Modifier.fitClockAbove(reserve: () -> Float): Modifier = composed {
+    val scale = remember { Animatable(1f) }
+    var target by remember { mutableFloatStateOf(1f) }
+    LaunchedEffect(Unit) {
+        snapshotFlow { target }
+            .collect {
+                scale.animateTo(
+                    it,
+                    spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
+                )
+            }
+    }
+    layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints.copy(minHeight = 0))
+        target =
+            if (!constraints.hasBoundedHeight || placeable.height <= 0) 1f
+            else
+                ((constraints.maxHeight - reserve()) / placeable.height).coerceIn(MinClockFit, 1f)
+        val fit = scale.value
+        layout(placeable.width, (placeable.height * fit).roundToInt()) {
+            placeable.placeWithLayer(0, 0) {
+                scaleX = fit
+                scaleY = fit
+                transformOrigin = TransformOrigin(0.5f, 0f)
+            }
         }
     }
 }

@@ -16,6 +16,10 @@
 
 package com.android.systemui.keyguard.ui.composable.media
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.VectorConverter
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -322,16 +326,25 @@ fun LockscreenExpandedMediaArt(
                 right = slot.left + (slot.width + side) / 2f,
                 bottom = top + side,
             )
+        // The slot changes at once halfway through a fold; the cover springs to it from there.
+        val still = to.translate(Offset(0f, -rise.y))
+        val settled = remember { Animatable(Rect.Zero, Rect.VectorConverter) }
+        LaunchedEffect(still) {
+            val folding = state.nowBarFraction > 0f && state.nowBarFraction < 1f
+            if (settled.value.isEmpty || !folding) settled.snapTo(still)
+            else settled.animateTo(still, spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow))
+        }
+        val target = (if (settled.value.isEmpty) still else settled.value).translate(rise)
         val from = state.thumbnailBounds.translate(-origin + rise)
         val slotInWindow = slot.translate(origin)
         SideEffect { state.artBounds = slotInWindow }
         if (slot.isEmpty || from.isEmpty) return@Box
         val rect =
             Rect(
-                lerp(from.left, to.left, f),
-                lerp(from.top, to.top, f),
-                lerp(from.right, to.right, f),
-                lerp(from.bottom, to.bottom, f),
+                lerp(from.left, target.left, f),
+                lerp(from.top, target.top, f),
+                lerp(from.right, target.right, f),
+                lerp(from.bottom, target.bottom, f),
             )
         val minSide = with(density) { CoverMin.toPx() }
         val size = with(density) { DpSize(rect.width.toDp(), rect.height.toDp()) }
