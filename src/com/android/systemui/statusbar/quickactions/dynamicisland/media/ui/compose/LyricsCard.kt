@@ -70,6 +70,8 @@ fun LyricsCard(
         shape = PopupShape,
         colorMode = if (useRedesignedMedia) POPUP_COLOR_MODE_SOLID_BLACK else rememberPopupColorMode(),
         modifier = modifier.widthIn(min = 320.dp, max = 400.dp).height(200.dp),
+        // Sits under the player, away from the island.
+        topBlack = false,
     ) {
         if (lyricLines.isNotEmpty()) {
             val positionMs = model.positionMs

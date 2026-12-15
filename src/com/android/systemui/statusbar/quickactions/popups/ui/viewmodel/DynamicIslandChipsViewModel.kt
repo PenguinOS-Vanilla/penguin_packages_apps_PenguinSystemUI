@@ -132,6 +132,13 @@ constructor(
                 shadeInteractor.isUserInteracting.value
         )
     private var isReadyForAutoPopup by mutableStateOf(false)
+
+    /** The island opens an incoming call's card now, so its heads-up would show it twice. */
+    internal val canShowCalls: Boolean
+        get() =
+            isDynamicIslandEnabled &&
+                !isShadeVisible &&
+                (isReadyForAutoPopup || (isOnLockscreen && isLockscreenEnabled))
     private var autoPopupJob: Job? = null
 
     private var foregroundPackage by mutableStateOf<String?>(null)
@@ -255,7 +262,8 @@ constructor(
     val lockscreenPopupChips: List<PopupChipModel.Shown>
         get() = if (isOnLockscreen) visiblePopupChips else emptyList()
 
-    private val visiblePopupChips: List<PopupChipModel.Shown> by derivedStateOf {
+    /** The chips the island would show, swiped-away ones included. */
+    private val activePopupChips: List<PopupChipModel.Shown> by derivedStateOf {
         if (!isDynamicIslandEnabled || (isOnLockscreen && !isLockscreenEnabled) || isShadeVisible) {
             return@derivedStateOf emptyList()
         }
@@ -286,9 +294,23 @@ constructor(
         (systemEventChips.chips + candidateChips.filterIsInstance<PopupChipModel.Shown>() +
                 liveChips())
             .filter { it.ownerPackage == null || it.ownerPackage != openApp }
-            .filterNot { chip ->
-                chip.chipId in hiddenChips && hiddenChips[chip.chipId] == chip.hideKey()
-            }
+    }
+
+    private fun PopupChipModel.Shown.isHidden(): Boolean =
+        chipId in hiddenChips && hiddenChips[chipId] == hideKey()
+
+    /** Whether a swipe on the empty island spot has anything to bring back. */
+    val hasHiddenChips: Boolean
+        get() = activePopupChips.any { it.isHidden() }
+
+    /** Brings back every chip swiped away. */
+    fun restoreHiddenChips() {
+        hiddenChips.clear()
+    }
+
+    private val visiblePopupChips: List<PopupChipModel.Shown> by derivedStateOf {
+        activePopupChips
+            .filterNot { it.isHidden() }
             .map { chip ->
             chip.copy(
                 isPopupShown = chip.chipId == currentShownPopupChipId,

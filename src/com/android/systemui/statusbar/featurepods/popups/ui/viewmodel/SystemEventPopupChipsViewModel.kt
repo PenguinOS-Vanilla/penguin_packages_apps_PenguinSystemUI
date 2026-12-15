@@ -129,7 +129,10 @@ constructor(
                         )
                     }
                 ) { enabled ->
-                    features.filterIndexed { index, _ -> enabled[index] }.toSet()
+                    val on = features.filterIndexed { index, _ -> enabled[index] }.toSet()
+                    // The Lunaris bar has no Live Updates path: a running Clock timer is its
+                    // ongoing activity.
+                    if (ONGOING_ACTIVITIES in on) on + TIMER else on
                 }
                 .distinctUntilChanged()
                 .stateIn(this, SharingStarted.Eagerly, emptySet())

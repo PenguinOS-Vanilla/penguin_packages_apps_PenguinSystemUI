@@ -5,28 +5,20 @@
 
 package com.android.systemui.statusbar.quickactions.dynamicisland.media.ui.compose
 
-import com.android.systemui.media.controls.ui.composable.StyledMediaSeekBar
-import com.android.systemui.media.controls.shared.MediaSeekBarStyle
-import com.android.systemui.statusbar.quickactions.popups.ui.compose.PopupSurface
-import com.android.systemui.statusbar.quickactions.popups.ui.compose.islandGlassCards
-import android.content.Context
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -42,6 +34,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,76 +42,59 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.drawscope.scale
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.airbnb.lottie.LottieComposition
-import com.airbnb.lottie.LottieCompositionFactory
-import com.airbnb.lottie.compose.LottieAnimation
-import com.airbnb.lottie.compose.LottieConstants
+import androidx.core.graphics.drawable.toBitmap
 import com.android.systemui.common.shared.model.Icon as UiIcon
 import com.android.systemui.common.ui.compose.Icon as UiIconView
+import com.android.systemui.media.controls.shared.MediaSeekBarStyle
 import com.android.systemui.media.controls.shared.model.MediaAction
+import com.android.systemui.media.controls.ui.composable.StyledMediaSeekBar
 import com.android.systemui.statusbar.quickactions.dynamicisland.media.shared.model.MediaControlChipModel
-import com.android.systemui.qs.composefragment.cosSeekGlow
+import com.android.systemui.statusbar.quickactions.popups.ui.compose.CosVoicePrint
 import com.android.systemui.statusbar.quickactions.popups.ui.compose.LocalIslandCardPadding
-import com.android.systemui.statusbar.quickactions.popups.ui.compose.rememberAlbumArtAccent
+import com.android.systemui.statusbar.quickactions.popups.ui.compose.PopupSurface
+import com.android.systemui.statusbar.quickactions.popups.ui.compose.islandGlassCards
 import com.android.systemui.statusbar.quickactions.popups.ui.compose.rememberCosArtTint
-import java.util.concurrent.ConcurrentHashMap
-import kotlinx.coroutines.Dispatchers
+import com.android.systemui.statusbar.quickactions.popups.ui.compose.rememberVoicePrintTint
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 private object CosMediaCard {
-    val Corner = 26.dp
-    val Fill = Color(0xFF1B1B1B)
-    val Stroke = Color(0x40959595)
-    val ArtSize = 44.dp
-    val ArtCorner = 10.dp
-    val Margin = 16.dp
-    val TitleHeight = 24.dp
-    val ContentHeight = 20.dp
-    val Secondary = Color(0x8AFFFFFF)
-    val ButtonSize = 36.dp
-    val ButtonArea = 42.dp
-    val ButtonSpacing = 24.dp
-    val Track = Color(0x26FFFFFF)
+    val Corner = 50.dp
+    val ArtSize = 66.dp
+    val ArtCorner = 12.dp
+    val Margin = 20.dp
+    val Secondary = Color.White.copy(alpha = 0.55f)
+    val ButtonArea = 48.dp
+    val CustomIconSize = 25.dp
+    val Track = Color.White.copy(alpha = 0.2f)
+    val Progress = Color.White.copy(alpha = 0.6f)
 
     val Move = CubicBezierEasing(0.3f, 0f, 0.1f, 1f)
     val PressDown = CubicBezierEasing(0.4f, 0f, 0.2f, 1f)
     val PressUp = CubicBezierEasing(0f, 0f, 0.2f, 1f)
-
-    private val compositions = ConcurrentHashMap<String, Result<LottieComposition>>()
-
-    suspend fun lottie(context: Context, name: String): LottieComposition? =
-        compositions
-            .getOrPut(name) {
-                withContext(Dispatchers.IO) {
-                    runCatching {
-                        val json =
-                            context.assets.open("cos/media/$name").bufferedReader().use {
-                                it.readText()
-                            }
-                        LottieCompositionFactory.fromJsonStringSync(json, "cos_media_$name").value!!
-                    }
-                }
-            }
-            .getOrNull()
-}
-
-@Composable
-private fun rememberCosLottie(name: String): LottieComposition? {
-    val context = LocalContext.current
-    var composition by remember(name) { mutableStateOf<LottieComposition?>(null) }
-    LaunchedEffect(name) { composition = CosMediaCard.lottie(context, name) }
-    return composition
 }
 
 @Composable
@@ -131,9 +107,8 @@ fun CosMediaCard(
     val tint = rememberCosArtTint(artwork)
     val shape = RoundedCornerShape(CosMediaCard.Corner)
     if (islandGlassCards()) {
-        // Liquid glass: the frosted island glass, lightly tinted by the artwork.
         PopupSurface(shape = shape, modifier = modifier.widthIn(min = 320.dp, max = 400.dp)) {
-            CosMediaCardContent(model, artwork, Modifier.background(tint), seekBarStyle)
+            CosMediaCardContent(model, artwork, Modifier.background(lowerHalf(tint)), seekBarStyle)
         }
         return
     }
@@ -143,13 +118,16 @@ fun CosMediaCard(
         modifier
             .widthIn(min = 320.dp, max = 400.dp)
             .clip(shape)
-            .background(CosMediaCard.Fill)
-            .background(tint)
-            .border(1.dp, CosMediaCard.Stroke, shape)
+            .background(Color.Black)
+            .background(lowerHalf(tint))
             .padding(LocalIslandCardPadding.current),
         seekBarStyle,
     )
 }
+
+/** The artwork tint below the middle; the top stays the island's black. */
+private fun lowerHalf(tint: Color): Brush =
+    Brush.verticalGradient(0f to Color.Transparent, 0.45f to Color.Transparent, 1f to tint)
 
 @Composable
 private fun CosMediaCardContent(
@@ -158,61 +136,69 @@ private fun CosMediaCardContent(
     modifier: Modifier,
     seekBarStyle: MediaSeekBarStyle = MediaSeekBarStyle.DEFAULT,
 ) {
-    Column(modifier = modifier.padding(bottom = CosMediaCard.Margin)) {
+    Column(modifier = modifier.padding(bottom = 19.dp)) {
         Row(
             modifier =
                 Modifier.fillMaxWidth()
-                    .padding(
-                        start = CosMediaCard.Margin,
-                        end = CosMediaCard.Margin,
-                        top = CosMediaCard.Margin,
-                    )
+                    .padding(start = CosMediaCard.Margin, end = 27.dp, top = 24.dp)
                     .pointerInput(model.openApp) { detectTapGestures { model.openApp?.invoke() } },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             CosCardArtwork(model)
-            Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
-                CosSwitchText(
-                    text = model.songName?.toString().orEmpty(),
-                    color = Color.White,
-                    size = 16,
-                    bold = true,
-                    height = CosMediaCard.TitleHeight,
-                )
-                Spacer(Modifier.height(2.dp))
-                CosSwitchText(
-                    text = model.artistName?.toString().orEmpty(),
-                    color = CosMediaCard.Secondary,
-                    size = 14,
-                    bold = false,
-                    height = CosMediaCard.ContentHeight,
-                )
+            Row(Modifier.weight(1f).padding(start = 16.dp), verticalAlignment = Alignment.Top) {
+                Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                    CosSwitchText(
+                        text = model.songName?.toString().orEmpty(),
+                        color = Color.White,
+                        bold = true,
+                    )
+                    CosSwitchText(
+                        text = model.artistName?.toString().orEmpty(),
+                        color = CosMediaCard.Secondary,
+                        bold = false,
+                    )
+                }
+                Box(Modifier.height(22.dp), contentAlignment = Alignment.Center) {
+                    CosVoicePrint(
+                        playing = model.isPlaying,
+                        size = 26.dp,
+                        colors = rememberVoicePrintTint(artwork),
+                    )
+                }
             }
-            CosCardVoicePrint(model.isPlaying)
         }
 
         if (model.durationMs > 0L) {
             CosSeekBar(
                 model = model,
-                glow = rememberAlbumArtAccent(artwork, fallback = Color.White).toArgb(),
                 style = seekBarStyle,
                 artwork = artwork,
                 modifier =
                     Modifier.fillMaxWidth()
-                        .padding(horizontal = CosMediaCard.Margin)
-                        .padding(top = 6.dp),
+                        .padding(horizontal = 23.dp)
+                        .padding(top = 16.dp),
             )
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-            horizontalArrangement =
-                Arrangement.spacedBy(CosMediaCard.ButtonSpacing, Alignment.CenterHorizontally),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            CosLottieButton(model.previousAction, "previous_anim.json")
-            CosPlayPause(model)
-            CosLottieButton(model.nextAction, "next_anim.json")
+        val custom = model.customActions.take(2)
+        BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 8.dp)) {
+            /** Five equal slots inside 95% of the width put their centers at 12/31/50/69/88%. */
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = maxWidth * 0.025f),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                repeat(5) { index ->
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                        when (index) {
+                            0 -> CosCustomButton(custom.getOrNull(0))
+                            1 -> CosTransportButton(model.previousAction, forward = false)
+                            2 -> CosPlayPause(model)
+                            3 -> CosTransportButton(model.nextAction, forward = true)
+                            4 -> CosCustomButton(custom.getOrNull(1))
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -245,7 +231,7 @@ private fun CosCardArtwork(model: MediaControlChipModel) {
 }
 
 @Composable
-private fun CosSwitchText(text: String, color: Color, size: Int, bold: Boolean, height: Dp) {
+private fun CosSwitchText(text: String, color: Color, bold: Boolean) {
     Crossfade(
         targetState = text,
         animationSpec = tween(300, easing = CosMediaCard.Move),
@@ -254,37 +240,44 @@ private fun CosSwitchText(text: String, color: Color, size: Int, bold: Boolean, 
         Text(
             text = words,
             color = color,
-            fontSize = size.sp,
-            fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
+            fontSize = 17.sp,
+            lineHeight = 22.sp,
+            fontWeight = if (bold) FontWeight.SemiBold else FontWeight.Normal,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.height(height),
+            modifier = Modifier.heightIn(min = 22.dp),
         )
     }
 }
 
+/** An empty custom action still occupies its slot so the transport stays centered. */
 @Composable
-private fun CosCardVoicePrint(playing: Boolean) {
-    val composition = rememberCosLottie("voiceprintDark.json")
-    Box(Modifier.size(24.dp), contentAlignment = Alignment.Center) {
-        if (playing && composition != null) {
-            LottieAnimation(
-                composition,
-                iterations = LottieConstants.IterateForever,
-                modifier = Modifier.size(24.dp),
-            )
-        } else {
-            Canvas(Modifier.size(24.dp)) {
-                val unit = this.size.width / 26f
-                for (i in 0 until 6) {
-                    drawRoundRect(
-                        Color.White.copy(alpha = 0.8f),
-                        topLeft = Offset((0.5f + 4.5f * i) * unit, 11.75f * unit),
-                        size = Size(2.5f * unit, 2.5f * unit),
-                        cornerRadius = CornerRadius(1.25f * unit),
-                    )
-                }
+private fun CosCustomButton(action: MediaAction?) {
+    if (action == null) return
+    val icon = action.icon
+    val painter =
+        remember(icon) {
+            icon?.let {
+                BitmapPainter(
+                    (it.constantState?.newDrawable() ?: it).mutate().toBitmap().asImageBitmap()
+                )
             }
+        }
+    val enabled = action.action != null
+    Box(
+        Modifier.size(CosMediaCard.ButtonArea)
+            .graphicsLayer { alpha = if (enabled) 1f else 0.3f }
+            .semantics { action.contentDescription?.let { contentDescription = it.toString() } }
+            .cosPress(enabled) { action.action?.run() },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (painter != null) {
+            Image(
+                painter = painter,
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(Color.White.copy(alpha = 0.6f)),
+                modifier = Modifier.size(CosMediaCard.CustomIconSize),
+            )
         }
     }
 }
@@ -292,16 +285,14 @@ private fun CosCardVoicePrint(playing: Boolean) {
 @Composable
 private fun CosSeekBar(
     model: MediaControlChipModel,
-    glow: Int,
     modifier: Modifier = Modifier,
     style: MediaSeekBarStyle = MediaSeekBarStyle.DEFAULT,
     artwork: android.graphics.drawable.Drawable? = null,
 ) {
     if (style != MediaSeekBarStyle.DEFAULT) {
-        // Lunaris' media seekbar styles replace the plain ColorOS line.
         var scrubbing by remember { mutableStateOf(false) }
         val seekTo = model.seekTo
-        Row(modifier.heightIn(min = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(modifier.heightIn(min = 18.dp), verticalAlignment = Alignment.CenterVertically) {
             CosTime(model.positionMs)
             StyledMediaSeekBar(
                 style = style,
@@ -310,83 +301,120 @@ private fun CosSeekBar(
                 durationMs = model.durationMs,
                 isPlaying = model.isPlaying,
                 isScrubbing = scrubbing,
-                modifier = Modifier.weight(1f).height(34.dp).padding(horizontal = 4.dp),
+                modifier = Modifier.weight(1f).height(34.dp).padding(horizontal = 8.dp),
                 interactive = model.canBeScrubbed && seekTo != null,
                 onScrubStart = { scrubbing = true },
                 onScrubStop = { scrubbing = false },
                 onSeek = { seekTo?.invoke(it) },
             )
-            CosTime(model.durationMs)
+            CosTime(model.durationMs - model.positionMs, remaining = true)
         }
         return
     }
     var dragging by remember { mutableStateOf(false) }
     var dragFraction by remember { mutableFloatStateOf(0f) }
+    val seekTo by rememberUpdatedState(model.seekTo)
     val duration = model.durationMs.coerceAtLeast(1L)
+    val interactive = model.canBeScrubbed && model.seekTo != null
+    val shownPosition =
+        if (dragging) (dragFraction * duration).toLong() else model.positionMs.coerceIn(0L, duration)
     val shownFraction =
-        if (dragging) dragFraction else (model.positionMs.toFloat() / duration).coerceIn(0f, 1f)
-    val thickness by
-        animateDpAsState(if (dragging) 6.dp else 4.dp, tween(150, easing = CosMediaCard.Move))
-    // The row takes the times' own height, so they are not cut off at larger font sizes.
-    Row(modifier.heightIn(min = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-        CosTime((shownFraction * duration).toLong())
+        if (dragging) dragFraction else (shownPosition.toFloat() / duration).coerceIn(0f, 1f)
+    Row(modifier.heightIn(min = 18.dp), verticalAlignment = Alignment.CenterVertically) {
+        CosTime(shownPosition)
         Canvas(
             Modifier.weight(1f)
-                .height(14.dp)
-                .padding(horizontal = 4.dp)
-                .cosSeekGlow(shownFraction, model.isPlaying, dragging, glow)
-                .then(
-                    if (model.canBeScrubbed && model.seekTo != null) {
-                        Modifier.pointerInput(duration) {
-                            detectHorizontalDragGestures(
-                                onDragStart = {
-                                    dragging = true
-                                    dragFraction = (it.x / size.width).coerceIn(0f, 1f)
-                                },
-                                onDragEnd = {
-                                    model.seekTo?.invoke((dragFraction * duration).toLong())
-                                    dragging = false
-                                },
-                                onDragCancel = { dragging = false },
-                                onHorizontalDrag = { change, _ ->
-                                    dragFraction = (change.position.x / size.width).coerceIn(0f, 1f)
-                                },
-                            )
+                .height(18.dp)
+                .padding(horizontal = 8.dp)
+                .semantics {
+                    progressBarRangeInfo = ProgressBarRangeInfo(shownFraction, 0f..1f)
+                    if (interactive) {
+                        setProgress { fraction ->
+                            seekTo?.invoke((fraction.coerceIn(0f, 1f) * duration).toLong())
+                            true
                         }
+                    }
+                }
+                .then(
+                    if (interactive) {
+                        Modifier.pointerInput(duration) {
+                                detectTapGestures { offset ->
+                                    seekTo?.invoke(
+                                        ((offset.x / size.width).coerceIn(0f, 1f) * duration).toLong()
+                                    )
+                                }
+                            }
+                            .pointerInput(duration) {
+                                detectHorizontalDragGestures(
+                                    onDragStart = {
+                                        dragging = true
+                                        dragFraction = (it.x / size.width).coerceIn(0f, 1f)
+                                    },
+                                    onDragEnd = {
+                                        seekTo?.invoke((dragFraction * duration).toLong())
+                                        dragging = false
+                                    },
+                                    onDragCancel = { dragging = false },
+                                    onHorizontalDrag = { change, _ ->
+                                        dragFraction = (change.position.x / size.width).coerceIn(0f, 1f)
+                                    },
+                                )
+                            }
                     } else {
                         Modifier
                     }
                 )
         ) {
-            val h = thickness.toPx()
-            val top = (size.height - h) / 2f
-            val radius = CornerRadius(h / 2f)
-            drawRoundRect(CosMediaCard.Track, Offset(0f, top), Size(size.width, h), radius)
-            drawRoundRect(Color.White, Offset(0f, top), Size(size.width * shownFraction, h), radius)
+            val height = 6.dp.toPx()
+            val top = (size.height - height) / 2f
+            val radius = CornerRadius(height / 2f)
+            drawRoundRect(CosMediaCard.Track, Offset(0f, top), Size(size.width, height), radius)
+            if (shownFraction > 0f) {
+                drawRoundRect(
+                    CosMediaCard.Progress,
+                    Offset(0f, top),
+                    Size(size.width * shownFraction, height),
+                    radius,
+                )
+            }
         }
-        CosTime(model.durationMs)
+        CosTime(duration - shownPosition, remaining = true)
     }
 }
 
 @Composable
-private fun CosTime(ms: Long) {
+private fun CosTime(ms: Long, remaining: Boolean = false) {
     val seconds = (ms / 1000).coerceAtLeast(0)
     Text(
-        text = "%d:%02d".format(seconds / 60, seconds % 60),
+        text = (if (remaining) "-" else "") + "%d:%02d".format(seconds / 60, seconds % 60),
         color = CosMediaCard.Secondary,
-        fontSize = 10.sp,
-        lineHeight = 14.sp,
+        fontSize = 13.sp,
+        lineHeight = 18.sp,
+        fontWeight = FontWeight.Medium,
+        style = TextStyle(fontFeatureSettings = "tnum"),
         maxLines = 1,
     )
 }
 
 @Composable
-private fun Modifier.cosPress(enabled: Boolean, onClick: () -> Unit): Modifier {
+private fun Modifier.cosPress(enabled: Boolean, onClickAction: () -> Unit): Modifier {
     val scale = remember { Animatable(1f) }
     val scope = rememberCoroutineScope()
+    val currentOnClick by rememberUpdatedState(onClickAction)
     return this.graphicsLayer {
             scaleX = scale.value
             scaleY = scale.value
+        }
+        .semantics {
+            role = Role.Button
+            if (enabled) {
+                onClick {
+                    currentOnClick()
+                    true
+                }
+            } else {
+                disabled()
+            }
         }
         .pointerInput(enabled) {
             if (!enabled) return@pointerInput
@@ -396,68 +424,78 @@ private fun Modifier.cosPress(enabled: Boolean, onClick: () -> Unit): Modifier {
                     tryAwaitRelease()
                     scope.launch { scale.animateTo(1f, tween(340, easing = CosMediaCard.PressUp)) }
                 },
-                onTap = { onClick() },
+                onTap = { currentOnClick() },
             )
         }
 }
 
 @Composable
-private fun CosLottieButton(action: MediaAction?, animation: String) {
-    val composition = rememberCosLottie(animation)
-    val progress = remember { Animatable(0f) }
-    val scope = rememberCoroutineScope()
+private fun CosTransportButton(action: MediaAction?, forward: Boolean) {
     val enabled = action?.action != null
     Box(
         Modifier.size(CosMediaCard.ButtonArea)
             .graphicsLayer { alpha = if (enabled) 1f else 0.3f }
-            .cosPress(enabled) {
-                action?.action?.run()
-                val playing = composition ?: return@cosPress
-                scope.launch {
-                    progress.snapTo(0f)
-                    progress.animateTo(1f, tween(playing.duration.toInt(), easing = LinearEasing))
-                    progress.snapTo(0f)
-                }
-            },
+            .semantics { action?.contentDescription?.let { contentDescription = it.toString() } }
+            .cosPress(enabled) { action?.action?.run() },
         contentAlignment = Alignment.Center,
     ) {
-        if (composition != null) {
-            LottieAnimation(
-                composition,
-                progress = { progress.value },
-                modifier = Modifier.size(CosMediaCard.ButtonSize),
-            )
+        Canvas(Modifier.size(width = 36.dp, height = 20.dp)) {
+            val triangle = roundedTriangle(size.width / 2f, size.height)
+            scale(scaleX = if (forward) 1f else -1f, scaleY = 1f) {
+                drawPath(triangle, Color.White)
+                translate(left = size.width / 2f) { drawPath(triangle, Color.White) }
+            }
         }
     }
 }
 
 @Composable
 private fun CosPlayPause(model: MediaControlChipModel) {
-    val toPlay = rememberCosLottie("playTransitionDark.json")
-    val toPause = rememberCosLottie("pauseTransitionDark.json")
-    val progress = remember { Animatable(1f) }
-    var shownPlaying by remember { mutableStateOf(model.isPlaying) }
-    LaunchedEffect(model.isPlaying) {
-        if (shownPlaying == model.isPlaying) return@LaunchedEffect
-        shownPlaying = model.isPlaying
-        val turn = if (model.isPlaying) toPause else toPlay
-        progress.snapTo(0f)
-        progress.animateTo(1f, tween(turn?.duration?.toInt() ?: 300, easing = LinearEasing))
-    }
-    val composition = if (shownPlaying) toPause else toPlay
     val action = model.playOrPause
     Box(
-        Modifier.size(CosMediaCard.ButtonArea).cosPress(action?.action != null) {
-            action?.action?.run()
-        },
+        Modifier.size(CosMediaCard.ButtonArea)
+            .semantics { action?.contentDescription?.let { contentDescription = it.toString() } }
+            .cosPress(action?.action != null) { action?.action?.run() },
         contentAlignment = Alignment.Center,
     ) {
-        if (composition != null) {
-            LottieAnimation(
-                composition,
-                progress = { progress.value },
-                modifier = Modifier.size(CosMediaCard.ButtonSize),
-            )
+        Crossfade(
+            targetState = model.isPlaying,
+            animationSpec = tween(180, easing = CosMediaCard.Move),
+            label = "cos_media_play_pause",
+        ) { playing ->
+            Canvas(Modifier.size(width = 26.dp, height = 33.dp)) {
+                if (playing) {
+                    val width = size.width * (10f / 26f)
+                    val radius = CornerRadius(width * 0.23f)
+                    drawRoundRect(Color.White, Offset.Zero, Size(width, size.height), radius)
+                    drawRoundRect(
+                        Color.White,
+                        Offset(size.width - width, 0f),
+                        Size(width, size.height),
+                        radius,
+                    )
+                } else {
+                    drawPath(roundedTriangle(size.width, size.height), Color.White)
+                }
+            }
         }
     }
 }
+
+private fun roundedTriangle(width: Float, height: Float): Path =
+    Path().apply {
+        moveTo(0f, height * 0.13f)
+        cubicTo(0f, height * 0.02f, width * 0.07f, 0f, width * 0.17f, height * 0.06f)
+        lineTo(width * 0.92f, height * 0.4f)
+        cubicTo(
+            width * 1.02f,
+            height * 0.45f,
+            width * 1.02f,
+            height * 0.55f,
+            width * 0.92f,
+            height * 0.6f,
+        )
+        lineTo(width * 0.17f, height * 0.94f)
+        cubicTo(width * 0.07f, height, 0f, height * 0.98f, 0f, height * 0.87f)
+        close()
+    }

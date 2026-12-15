@@ -163,6 +163,7 @@ internal fun IslandPopupMorph(
     allowOutsideInteraction: Boolean = false,
     secondaryContent: @Composable () -> Unit = {},
     swipe: NotificationPopupSwipe? = null,
+    glass: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val settings = LocalLunarisBarState.current.settings
@@ -533,6 +534,7 @@ internal fun IslandPopupMorph(
                         LunarisBarSurface(
                             shape = popupShape,
                             blurAlpha = if (swipe != null) surfaceFade.value else 1f,
+                            glass = glass,
                             background =
                                 if (useRedesignedMediaBackground) {
                                     { RedesignedMediaPopupBackground(popupShape) }

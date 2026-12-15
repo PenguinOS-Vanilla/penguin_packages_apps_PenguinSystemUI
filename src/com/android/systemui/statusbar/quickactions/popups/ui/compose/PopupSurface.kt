@@ -33,6 +33,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import com.android.compose.modifiers.thenIf
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawOutline
@@ -46,6 +48,7 @@ import com.android.axion.blur.AxBlurColors
 import com.android.internal.graphics.drawable.BackgroundBlurDrawable
 import com.android.systemui.qs.shared.style.LiquidGlassTune
 import com.android.systemui.qs.shared.style.liquidGlassRim
+import com.android.systemui.statusbar.quickactions.popups.shared.DynamicIslandFeatureSettings
 import com.android.systemui.statusbar.quickactions.popups.shared.DynamicIslandFeatureSettings.POPUP_COLOR_MODE_BLUR
 import com.android.systemui.statusbar.quickactions.popups.shared.DynamicIslandFeatureSettings.POPUP_COLOR_MODE_SOLID_BLACK
 import com.android.systemui.statusbar.quickactions.popups.shared.DynamicIslandFeatureSettings.observeDynamicIslandPopupColorMode
@@ -115,7 +118,18 @@ fun rememberPopupColorMode(): Int {
     val initial = remember(context) { context.contentResolver.readDynamicIslandPopupColorMode() }
     val flow = remember(context) { observeDynamicIslandPopupColorMode(context) }
     val mode by flow.collectAsState(initial = initial)
-    return mode
+    // The iOS style draws every card pitch black, whatever the popup background is set to.
+    return if (islandIosStyle()) POPUP_COLOR_MODE_SOLID_BLACK else mode
+}
+
+/** True with the iOS card style: pitch black cards, no glass and no artwork glow. */
+@Composable
+fun islandIosStyle(): Boolean {
+    val style by rememberIslandInt(
+        DynamicIslandFeatureSettings.CARD_STYLE,
+        DynamicIslandFeatureSettings.CARD_STYLE_COS,
+    )
+    return style == DynamicIslandFeatureSettings.CARD_STYLE_IOS
 }
 
 @Composable
@@ -126,6 +140,7 @@ fun PopupSurface(
     colorMode: Int = rememberPopupColorMode(),
     applyCardPadding: Boolean = true,
     forceDark: Boolean = false,
+    topBlack: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val cardPadding = if (applyCardPadding) LocalIslandCardPadding.current else 0.dp
@@ -152,6 +167,7 @@ fun PopupSurface(
                     )
                     .liquidGlassRim(shape)
                     .clip(shape)
+                    .thenIf(topBlack) { Modifier.islandTopBlack() }
         ) {
             CompositionLocalProvider(LocalContentColor provides Color.White) { body() }
         }
@@ -159,7 +175,12 @@ fun PopupSurface(
     }
     if (forceDark && colorMode != POPUP_COLOR_MODE_SOLID_BLACK) {
         // White content in both themes: keep the blur but always tint it dark.
-        Box(modifier = modifier.plainBlurBehind(shape, tint = DarkPopupTint).clip(shape)) {
+        Box(
+            modifier =
+                modifier.plainBlurBehind(shape, tint = DarkPopupTint).clip(shape).thenIf(topBlack) {
+                    Modifier.islandTopBlack()
+                }
+        ) {
             CompositionLocalProvider(LocalContentColor provides Color.White) { body() }
         }
         return
@@ -179,7 +200,8 @@ fun PopupSurface(
                 color = Color.Black,
                 contentColor = Color.White,
                 shape = shape,
-                shadowElevation = shadowElevation,
+                // The island window clips the shadow into ghost edges around the black card.
+                shadowElevation = 0.dp,
                 modifier = modifier,
             ) { body() }
         }
@@ -197,6 +219,26 @@ fun PopupSurface(
 }
 
 private const val PLAIN_BLUR = -1
+
+/**
+ * Pitch black across the top of the card, where it comes out of the island and covers the camera,
+ * fading out by the middle so the glass and the artwork glow tint only the lower half.
+ */
+private fun Modifier.islandTopBlack(): Modifier = drawBehind {
+    val solid = minOf(IslandTopBlack.toPx(), size.height * 0.45f)
+    val fadeEnd = maxOf(solid + 1f, size.height * 0.55f)
+    drawRect(
+        Brush.verticalGradient(
+            0f to Color.Black,
+            solid / fadeEnd to Color.Black,
+            1f to Color.Transparent,
+            startY = 0f,
+            endY = fadeEnd,
+        )
+    )
+}
+
+private val IslandTopBlack = 64.dp
 
 private fun atLeastAlpha(color: Int, alpha: Int): Int =
     if ((color ushr 24) >= alpha) color else (color and 0x00FFFFFF) or (alpha shl 24)

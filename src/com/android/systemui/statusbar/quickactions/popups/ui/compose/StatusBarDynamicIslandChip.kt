@@ -344,7 +344,11 @@ fun StatusBarDynamicIslandChip(
                     (popupContent.model.artworkIcon as? IconModel.Loaded)?.drawable
                 }
                 if (cos) {
-                    CosVoicePrint(playing = popupContent.model.isPlaying, size = CosIsland.IconSize)
+                    CosVoicePrint(
+                        playing = popupContent.model.isPlaying,
+                        size = CosIsland.IconSize,
+                        colors = rememberVoicePrintTint(artworkDrawable),
+                    )
                 } else if (popupContent.model.isPlaying) {
                     AudioReactiveBars(
                         isPlaying = true,
@@ -787,7 +791,8 @@ internal fun rememberPenguinIslandWidthScale(): Float {
                 observeDynamicIslandScale(context, DynamicIslandFeatureSettings.PENGUIN_WIDTH_SCALE)
             }
             .collectAsState(initial = 1f)
-    return scale
+    // The iOS island height makes the capsule taller, so it widens with it to keep its shape.
+    return scale * CosIsland.iosWidthScale
 }
 
 private val CameraSplitSpacing = 8.dp

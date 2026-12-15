@@ -16,6 +16,8 @@
 
 package com.android.systemui.statusbar.quickactions.popups.ui.compose
 
+import androidx.compose.ui.res.dimensionResource
+import com.android.systemui.res.R
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
@@ -50,6 +52,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,6 +70,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.android.systemui.penguin.CosFeature
 import com.android.systemui.penguin.rememberCosFeature
+import com.android.systemui.statusbar.quickactions.popups.shared.DynamicIslandFeatureSettings
 import com.android.systemui.statusbar.quickactions.popups.ui.model.PopupChipId
 import com.android.systemui.statusbar.quickactions.popups.ui.model.PopupChipModel
 import com.android.systemui.statusbar.quickactions.popups.ui.model.PopupContentModel
@@ -90,9 +94,19 @@ fun StatusBarDynamicIslandContainer(
     onMediaControlPopupVisibilityChanged: (Boolean) -> Unit,
     onIslandBoundsChanged: (android.graphics.Rect) -> Unit = {},
     appHandleBounds: List<android.graphics.Rect> = emptyList(),
+    hasHiddenChips: Boolean = false,
+    onRestoreHiddenChips: () -> Unit = {},
+    onCardShownChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val cutoutSpec = rememberDynamicIslandCutoutSpec()
+    val iosHeight = rememberIslandInt(DynamicIslandFeatureSettings.IOS_HEIGHT, 1).value == 1
+    val smallestWidth = LocalConfiguration.current.smallestScreenWidthDp.dp
+    val statusBarHeight = dimensionResource(R.dimen.status_bar_height)
+    SideEffect {
+        CosIsland.iosHeight =
+            if (iosHeight) CosIsland.iosHeightFor(smallestWidth, statusBarHeight) else null
+    }
     // Tablets show the desktop-windowing app handle at the top centre, where the island sits.
     // Step the island aside so the handle stays visible and tappable. Phones keep their layout.
     val avoidAppHandles = dynamicIslandAvoidsAppHandles()
@@ -119,6 +133,10 @@ fun StatusBarDynamicIslandContainer(
     var mainChipBounds by remember { mutableStateOf<Rect?>(null) }
     var companionChipBounds by remember { mutableStateOf<Rect?>(null) }
     var popupOriginBounds by remember { mutableStateOf<Rect?>(null) }
+    // The island where it was when the popup opened: cards sit under it, and one opened from the
+    // bubble closes into it once the bubble is gone (its task ended while the card was open).
+    var islandBoundsAtOpen by remember { mutableStateOf<Rect?>(null) }
+    var openedFromBubble by remember { mutableStateOf(false) }
     var lastDirection by remember { mutableIntStateOf(1) }
 
     // As on iOS, the player moves into the round bubble once another task is running, and the
@@ -162,8 +180,9 @@ fun StatusBarDynamicIslandContainer(
         if (shownChip != null) {
             if (popupAnchorChip == null) {
                 val fromPeek = shownChip.chipId != selectedChipId
-                popupOriginBounds =
-                    if (fromPeek && companionChipBounds != null) companionChipBounds else mainChipBounds
+                openedFromBubble = fromPeek && companionChipBounds != null
+                islandBoundsAtOpen = mainChipBounds
+                popupOriginBounds = if (openedFromBubble) companionChipBounds else mainChipBounds
                 stacked =
                     stackChips.size >= ISLAND_STACK_MIN_CARDS &&
                         stackChips.any { it.chipId == shownChip.chipId }
@@ -183,6 +202,10 @@ fun StatusBarDynamicIslandContainer(
             stacked = false
         }
     }
+
+    // The open card covers the status bar: its icons step out of the way while it shows and come
+    // back as it starts to close.
+    LaunchedEffect(popupVisible) { onCardShownChanged(popupVisible) }
 
     LaunchedEffect(chips) {
         onMediaControlPopupVisibilityChanged(
@@ -216,6 +239,12 @@ fun StatusBarDynamicIslandContainer(
     }
 
     val showCompanion = chips.size >= COMPANION_MIN_TASKS
+    LaunchedEffect(showCompanion) {
+        if (!showCompanion && openedFromBubble && popupAnchorChip != null) {
+            openedFromBubble = false
+            popupOriginBounds = islandBoundsAtOpen ?: popupOriginBounds
+        }
+    }
     val companionOnRight = pinnedMedia != null || lastDirection >= 0
     val companionChip =
         when {
@@ -267,6 +296,9 @@ fun StatusBarDynamicIslandContainer(
                 },
         contentAlignment = Alignment.Center,
     ) {
+        if (chips.isEmpty() && hasHiddenChips) {
+            SwipeToRestoreArea(onRestoreHiddenChips)
+        }
         if (cos) {
             val leaving = remember { arrayOfNulls<PopupChipModel.Shown>(1) }
             var present by remember { mutableStateOf(false) }
@@ -298,6 +330,7 @@ fun StatusBarDynamicIslandContainer(
                         visible = selectedChip != null && !popupVisible,
                         hole = cutoutSpec.holeSize,
                         tall = chip.isCallChip(),
+                        morph = fluid,
                         onGone = {
                             present = false
                             leaving[0] = null
@@ -308,7 +341,7 @@ fun StatusBarDynamicIslandContainer(
                                     onDragStart = { dragged = 0f },
                                     onDragEnd = {
                                         when {
-                                            pagedChips.size <= 1 && abs(dragged) >= slopPx -> chip.hide()
+                                            chips.size <= 1 && abs(dragged) >= slopPx -> chip.hide()
                                             dragged <= -slopPx -> selectRelative(1)
                                             dragged >= slopPx -> selectRelative(-1)
                                         }
@@ -413,7 +446,7 @@ fun StatusBarDynamicIslandContainer(
                                     onDragEnd = {
                                         val switched =
                                             when {
-                                                pagedChips.size <= 1 &&
+                                                chips.size <= 1 &&
                                                     abs(dragAccumulator) >= thresholdPx -> {
                                                     chip.hide()
                                                     true
@@ -502,6 +535,7 @@ fun StatusBarDynamicIslandContainer(
                 onPage = { direction -> selectRelative(direction) },
                 cos = cos,
                 stackedChips = if (stacked) stackChips else null,
+                islandCenterX = islandBoundsAtOpen?.center?.x,
             )
         }
     }
@@ -563,6 +597,36 @@ private fun appHandleClearance(
     }
     return left - island.left
 }
+
+/** Where the swiped-away island was: a sideways swipe brings it back, a pull down opens the shade. */
+@Composable
+private fun SwipeToRestoreArea(onRestore: () -> Unit) {
+    val slopPx = with(LocalDensity.current) { 24.dp.toPx() }
+    val restore by rememberUpdatedState(onRestore)
+    Box(
+        Modifier.size(width = RestoreAreaWidth, height = RestoreAreaHeight).pointerInput(Unit) {
+            var dragged = 0f
+            var restored = false
+            detectHorizontalDragGestures(
+                onDragStart = {
+                    dragged = 0f
+                    restored = false
+                },
+                onHorizontalDrag = { change, amount ->
+                    change.consume()
+                    dragged += amount
+                    if (!restored && abs(dragged) >= slopPx) {
+                        restored = true
+                        restore()
+                    }
+                },
+            )
+        }
+    )
+}
+
+private val RestoreAreaWidth = 120.dp
+private val RestoreAreaHeight = 32.dp
 
 /** Hides the island on a swipe up; a pull down is left to the shade. */
 private fun Modifier.swipeUpToHide(key: Any, slopPx: Float, onHide: () -> Unit): Modifier =

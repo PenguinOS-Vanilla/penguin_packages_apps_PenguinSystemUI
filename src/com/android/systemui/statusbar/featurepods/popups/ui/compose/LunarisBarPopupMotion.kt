@@ -79,6 +79,7 @@ internal fun LunarisBarPopupMotion(
     onHidden: () -> Unit,
     fastEnter: Boolean = false,
     useRedesignedMediaBackground: Boolean = false,
+    glass: Boolean = false,
     allowOutsideInteraction: Boolean = false,
     notificationChipId: PopupChipId? = null,
     chipId: PopupChipId? = notificationChipId,
@@ -109,6 +110,7 @@ internal fun LunarisBarPopupMotion(
             allowOutsideInteraction,
             secondaryContent = secondaryContent,
             swipe = swipe,
+            glass = glass,
             content = content,
         )
         return
@@ -131,6 +133,7 @@ internal fun LunarisBarPopupMotion(
             allowOutsideInteraction = allowOutsideInteraction,
             secondaryContent = secondaryContent,
             swipe = swipe,
+            glass = glass,
             content = content,
         )
         return
@@ -556,6 +559,7 @@ internal fun LunarisBarPopupMotion(
             LunarisBarSurface(
                 shape = shape,
                 blurAlpha = if (notification) surfaceAlpha else 1f,
+                glass = glass,
                 background =
                     if (useRedesignedMediaBackground) {
                         { RedesignedMediaPopupBackground(shape) }

@@ -586,8 +586,13 @@ private fun LunarisBarChipContent(
                         interactionSource = if (original) interactionSource else null,
                         indication = LocalIndication.current,
                         onClick = {
-                            perform(
+                            val tapAction =
                                 if (companion) "expand" else settings.text("gesture_tap", "expand")
+                            // A call opens its own screen, the way the heads-up card would.
+                            perform(
+                                if (tapAction == "expand" && event?.kind == SystemEventKind.Call)
+                                    "open_app"
+                                else tapAction
                             )
                         },
                         onDoubleClick =

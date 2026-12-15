@@ -64,6 +64,10 @@ object DynamicIslandFeatureSettings {
     const val COS_GLASS = "status_bar_dynamic_island_cos_glass"
     /** Penguin island without the ColorOS look: the card morphs out of the island (1, default). */
     const val FLUID_MOTION = "status_bar_dynamic_island_fluid_motion"
+    /** Penguin island as tall as the iPhone's, for the screen width (1, default). */
+    const val IOS_HEIGHT = "status_bar_dynamic_island_ios_height"
+    /** The dot that stands in for status bar icons the island covers (1, default). */
+    const val COVERED_ICONS_DOT = "status_bar_dynamic_island_covered_icons_dot"
 
     /** Open cards from the top of the capsule, over the camera cutout, instead of below it. */
     const val COVER_CUTOUT = "status_bar_dynamic_island_cover_cutout"
@@ -79,6 +83,11 @@ object DynamicIslandFeatureSettings {
     const val CARD_SIDE_MARGIN_DEFAULT = 8
     const val CARD_SIDE_MARGIN_MAX = 48
     const val CARD_PADDING_MAX = 24
+
+    /** Card look: ColorOS glass with the artwork glow (0, default) or iOS pitch black (1). */
+    const val CARD_STYLE = "status_bar_dynamic_island_card_style"
+    const val CARD_STYLE_COS = 0
+    const val CARD_STYLE_IOS = 1
 
     const val POPUP_COLOR_MODE_DEFAULT = 0
     const val POPUP_COLOR_MODE_BLUR = 1

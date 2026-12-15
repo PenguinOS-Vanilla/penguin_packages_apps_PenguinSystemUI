@@ -9,6 +9,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Easing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -43,6 +44,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.coerceIn
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -80,8 +82,25 @@ internal object CosIsland {
     val CallExtraHeight = 10.dp
     val CallMinWidth = 150.dp
 
+    /** The iPhone island height for this screen while the iOS height setting is on, else null. */
+    var iosHeight by mutableStateOf<Dp?>(null)
+
     fun height(hole: Dp, tall: Boolean = false): Dp =
-        maxOf(MinHeight, hole + 4.dp) + if (tall) CallExtraHeight else 0.dp
+        maxOf(MinHeight, hole + 4.dp, iosHeight ?: 0.dp) + if (tall) CallExtraHeight else 0.dp
+
+    /** iPhone: a 37.33pt island on a 393pt wide screen, so it keeps that share of the width. */
+    fun iosHeightFor(smallestWidth: Dp, statusBarHeight: Dp): Dp =
+        (smallestWidth * (37.33f / 393f))
+            .coerceAtMost(statusBarHeight - IosStatusBarMargin)
+            .coerceIn(MinHeight, IosMaxHeight)
+
+    /** A taller island keeps the iPhone's proportions, so it grows wider with its height. */
+    val iosWidthScale: Float
+        get() = ((iosHeight ?: MinHeight) / MinHeight).coerceAtLeast(1f)
+
+    private val IosStatusBarMargin = 4.dp
+
+    private val IosMaxHeight = 48.dp
 
     internal suspend fun press(scale: Animatable<Float, *>, down: Boolean) {
         if (down) scale.animateTo(0.98f, tween(200, easing = PressDown))
@@ -97,17 +116,24 @@ internal fun CosIslandShell(
     onGone: () -> Unit,
     modifier: Modifier = Modifier,
     tall: Boolean = false,
+    /**
+     * Fluid motion: the card grows out of this capsule and shrinks back into it, so the capsule
+     * steps aside at once instead of folding into the camera, and comes back at full size.
+     */
+    morph: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
-    val holePx = with(density) { hole.toPx() }
-    val heightPx = with(density) { CosIsland.height(hole, tall).toPx() }
-    val extraPx = with(density) { CosIsland.ExtraWidth.toPx() }
-    val switchPx = with(density) { CosIsland.SwitchWidth.toPx() }
+    // Read through updated state: the motion runs in effects started once, and the island height
+    // setting changes these while the island is shown.
+    val holePx by rememberUpdatedState(with(density) { hole.toPx() })
+    val heightPx by rememberUpdatedState(with(density) { CosIsland.height(hole, tall).toPx() })
+    val extraPx by rememberUpdatedState(with(density) { CosIsland.ExtraWidth.toPx() })
+    val switchPx by rememberUpdatedState(with(density) { CosIsland.SwitchWidth.toPx() })
     // The Penguin island width setting lets the chip inside grow past the usual maximum.
     val widthScale = rememberPenguinIslandWidthScale()
     val maxWidthPx = with(density) { (CosIsland.MaxWidth * widthScale).roundToPx() }
-    val blurPx = with(density) { CosIsland.ContentBlur.toPx() }
+    val blurPx by rememberUpdatedState(with(density) { CosIsland.ContentBlur.toPx() })
 
     val width = remember { Animatable(0f) }
     val height = remember { Animatable(0f) }
@@ -127,6 +153,8 @@ internal fun CosIslandShell(
     val currentKey by rememberUpdatedState(key)
     val currentVisible by rememberUpdatedState(visible)
     val currentOnGone by rememberUpdatedState(onGone)
+    val currentMorph by rememberUpdatedState(morph)
+    var handedToCard by remember { mutableStateOf(false) }
 
     suspend fun nextNatural(): IntSize {
         withFrameNanos {}
@@ -159,6 +187,37 @@ internal fun CosIslandShell(
         height.animateTo(0f, tween(50, easing = LinearEasing))
     }
 
+    // The card covers the capsule as it opens; drop it once the card is drawn over it.
+    suspend fun handToCard() {
+        delay(MorphHandOverMillis)
+        width.snapTo(0f)
+        height.snapTo(0f)
+        alpha.snapTo(0f)
+        blur.snapTo(blurPx)
+        handedToCard = true
+    }
+
+    // The card shrinks back into the capsule's shape and the capsule takes over at full size. It
+    // lands still moving inwards, so it squeezes a little and springs back, and its content
+    // sharpens in a beat later, like the iPhone.
+    suspend fun takeFromCard() = coroutineScope {
+        // The card is still shrinking over the capsule; land when it gets here.
+        delay(MorphTakeOverMillis)
+        handedToCard = false
+        val target = nextNatural().width.toFloat()
+        width.snapTo(target)
+        height.snapTo(heightPx)
+        scale.snapTo(1f)
+        launch {
+            width.animateTo(target, MorphLanding, initialVelocity = -target * MorphLandingSqueeze)
+        }
+        launch {
+            height.animateTo(heightPx, MorphLanding, initialVelocity = -heightPx * MorphLandingSqueeze)
+        }
+        launch { alpha.animateTo(1f, tween(220, delayMillis = MorphContentDelayMillis)) }
+        blur.animateTo(0f, tween(260, delayMillis = MorphContentDelayMillis))
+    }
+
     suspend fun switchTo(newKey: Any) = coroutineScope {
         val old = natural.width.toFloat().coerceAtLeast(1f)
         val close = tween<Float>(200, easing = LinearEasing)
@@ -184,13 +243,14 @@ internal fun CosIslandShell(
                 busy = true
                 when {
                     !shown -> {
-                        disappear()
+                        if (currentMorph && alpha.value > 0.5f) handToCard() else disappear()
                         currentOnGone()
                     }
                     newKey != shownKey && alpha.value > 0.5f -> switchTo(newKey)
                     else -> {
                         shownKey = newKey
-                        if (alpha.value < 1f || width.value < 1f) appear()
+                        if (handedToCard && currentMorph) takeFromCard()
+                        else if (alpha.value < 1f || width.value < 1f) appear()
                     }
                 }
                 busy = false
@@ -277,3 +337,10 @@ internal fun CosIslandShell(
         }
     }
 }
+
+private const val MorphHandOverMillis = 80L
+private const val MorphContentDelayMillis = 60
+private const val MorphTakeOverMillis = FluidCardCloseMillis - 160L
+private val MorphLanding = spring<Float>(dampingRatio = 0.5f, stiffness = 420f)
+/** Landing speed, in island sizes per second: a squeeze of about 8% before it settles. */
+private const val MorphLandingSqueeze = 1.7f

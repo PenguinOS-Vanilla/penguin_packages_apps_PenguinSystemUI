@@ -15,6 +15,8 @@ data class LiveActivityPopupModel(
     val packageName: String,
     val appName: String,
     val icon: Icon?,
+    /** The app's own launcher icon, in colour. */
+    val appIcon: Icon? = null,
     val title: String?,
     val text: String?,
     /** Short status the app wants in the status bar, like "5 min" or "Arriving". */

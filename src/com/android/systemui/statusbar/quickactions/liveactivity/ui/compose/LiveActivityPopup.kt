@@ -32,6 +32,7 @@ import com.android.systemui.common.ui.compose.Icon
 import com.android.systemui.statusbar.quickactions.liveactivity.shared.model.LiveActivityPopupModel
 import com.android.systemui.statusbar.quickactions.liveactivity.shared.model.LiveActivityTime
 import com.android.systemui.statusbar.quickactions.liveactivity.ui.viewmodel.LiveActivityPopupChipsViewModel
+import com.android.systemui.statusbar.quickactions.popups.ui.compose.AppActivityCard
 import com.android.systemui.statusbar.quickactions.popups.ui.compose.IslandAccents
 import com.android.systemui.statusbar.quickactions.popups.ui.compose.IslandGlassCard
 import com.android.systemui.statusbar.quickactions.popups.ui.compose.IslandGlassProgress
@@ -47,93 +48,22 @@ private val PopupShape = RoundedCornerShape(32.dp)
 /** An app's Live Update (promoted ongoing notification) as an island card. */
 @Composable
 fun LiveActivityPopup(model: LiveActivityPopupModel, modifier: Modifier = Modifier) {
-    val accent = model.accent ?: IslandAccents.Timer
     val timeText = rememberLiveTimeText(model.time)
-    if (islandGlassCards()) {
-        val primary = timeText ?: model.shortText ?: model.title ?: model.appName
-        val secondary =
-            if (primary == model.title) model.text ?: model.appName
-            else model.title ?: model.appName
-        IslandGlassCard(
-            primary = primary,
-            secondary = secondary,
-            glyph = { AppGlyph(model, accent, size = 30) },
-            modifier = modifier,
-            onClick = model.onOpen,
-            primaryAction = model.actions.getOrNull(0),
-            secondaryAction = model.actions.getOrNull(1),
-            below =
-                model.progress?.let { progress ->
-                    { IslandGlassProgress(progress = progress, accent = accent) }
-                },
-        )
-        return
-    }
-
-    PopupSurface(
-        shape = PopupShape,
-        modifier =
-            modifier.widthIn(min = 300.dp, max = 380.dp).pressScale(
-                enabled = model.onOpen != null,
-                pressedScale = 0.97f,
-            ) {
-                model.onOpen?.invoke()
-            },
-    ) {
-        Column(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IslandGlyphBadge(accent = accent) { AppGlyph(model, accent, size = 22) }
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = model.title ?: model.appName,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    (model.text ?: model.appName.takeIf { model.title != null })?.let {
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = LocalContentColor.current.copy(alpha = 0.73f),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-            (timeText ?: model.shortText)?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.displaySmall,
-                    fontWeight = FontWeight.Bold,
-                    color = accent,
-                )
-            }
-            when {
-                model.indeterminate ->
-                    LinearProgressIndicator(
-                        modifier = Modifier.fillMaxWidth(),
-                        color = accent,
-                        trackColor = accent.copy(alpha = 0.2f),
-                    )
-                model.progress != null ->
-                    LinearProgressIndicator(
-                        progress = { model.progress ?: 0f },
-                        modifier = Modifier.fillMaxWidth(),
-                        color = accent,
-                        trackColor = accent.copy(alpha = 0.2f),
-                    )
-            }
-            PopupActionChips(actions = model.actions, accent = accent)
-        }
-    }
+    val percent =
+        model.progress?.takeIf { !model.indeterminate }?.let { "${(it * 100).toInt()}%" }
+    AppActivityCard(
+        appName = model.appName,
+        appIcon = model.appIcon ?: model.icon,
+        title = model.title ?: model.appName,
+        subtitle = model.text,
+        value = timeText ?: model.shortText ?: percent,
+        accent = model.accent,
+        progress = model.progress,
+        indeterminate = model.indeterminate,
+        actions = model.actions,
+        modifier = modifier,
+        onClick = model.onOpen,
+    )
 }
 
 @Composable

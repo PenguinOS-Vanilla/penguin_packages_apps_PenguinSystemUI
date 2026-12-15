@@ -16,10 +16,13 @@
 
 package com.android.systemui.statusbar.featurepods.popups.data.repository
 
+import android.content.Context
 import android.os.UserHandle
+import android.provider.Settings
 import android.service.notification.StatusBarNotification
 import android.view.Display
 import com.android.systemui.dagger.SysUISingleton
+import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.islandevents.shared.CallNotificationInfo
 import com.android.systemui.statusbar.NotificationLockscreenUserManager
 import javax.inject.Inject
@@ -37,9 +40,19 @@ data class DynamicIslandState(
 @SysUISingleton
 class DynamicIslandStateRepository
 @Inject
-constructor(private val lockscreenUserManager: NotificationLockscreenUserManager) {
+constructor(
+    @Application private val context: Context,
+    private val lockscreenUserManager: NotificationLockscreenUserManager,
+) {
     private val mutableStates = MutableStateFlow<Map<Int, DynamicIslandState>>(emptyMap())
     val states = mutableStates.asStateFlow()
+
+    /** Whether the Penguin island can open a call card now, per display. */
+    private val penguinCanShowCalls = MutableStateFlow<Map<Int, Boolean>>(emptyMap())
+
+    fun setPenguinCanShowCalls(displayId: Int, canShow: Boolean) {
+        penguinCanShowCalls.update { it + (displayId to canShow) }
+    }
 
     fun setState(displayId: Int, state: DynamicIslandState) {
         mutableStates.update { it + (displayId to state) }
@@ -50,8 +63,26 @@ constructor(private val lockscreenUserManager: NotificationLockscreenUserManager
     }
 
     fun shouldSuppressCallHeadsUp(sbn: StatusBarNotification): Boolean {
-        val state = states.value[Display.DEFAULT_DISPLAY] ?: return false
-        if (!state.canShowCalls) return false
+        val penguinIsland =
+            Settings.System.getIntForUser(
+                context.contentResolver,
+                ISLAND_ENGINE,
+                0,
+                UserHandle.USER_CURRENT,
+            ) == 0
+        val canShowCalls =
+            if (penguinIsland) {
+                penguinCanShowCalls.value[Display.DEFAULT_DISPLAY] == true &&
+                    Settings.System.getIntForUser(
+                        context.contentResolver,
+                        PENGUIN_ISLAND_CALLS,
+                        0,
+                        UserHandle.USER_CURRENT,
+                    ) != 0
+            } else {
+                states.value[Display.DEFAULT_DISPLAY]?.canShowCalls == true
+            }
+        if (!canShowCalls) return false
         if (sbn.userId != UserHandle.USER_ALL && !lockscreenUserManager.isCurrentProfile(sbn.userId)) {
             return false
         }
@@ -59,3 +90,6 @@ constructor(private val lockscreenUserManager: NotificationLockscreenUserManager
         return CallNotificationInfo.from(sbn) != null
     }
 }
+
+private const val ISLAND_ENGINE = "status_bar_island_engine"
+private const val PENGUIN_ISLAND_CALLS = "status_bar_dynamic_island_calls"

@@ -86,6 +86,22 @@ fun SystemEventPopup(model: PopupContentModel.SystemEvent, modifier: Modifier = 
         CallIslandCard(model, it, modifier)
         return
     }
+    if (model.kind == SystemEventKind.Ongoing) {
+        val percent = model.progress?.takeIf { !model.indeterminate }?.let { "${(it * 100).toInt()}%" }
+        AppActivityCard(
+            appName = model.appName,
+            appIcon = model.icon,
+            title = model.title.ifBlank { model.appName.orEmpty() },
+            subtitle = model.text,
+            value = model.prominentText ?: percent,
+            accent = null,
+            progress = model.progress,
+            indeterminate = model.indeterminate,
+            actions = model.actions,
+            modifier = modifier,
+        )
+        return
+    }
     val accent = model.kind.accent
     val isMessage = model.kind == SystemEventKind.Notification || model.kind == SystemEventKind.Ongoing
     val isMedia = model.kind == SystemEventKind.NowPlaying

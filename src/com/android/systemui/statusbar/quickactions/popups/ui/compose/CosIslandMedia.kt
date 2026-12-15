@@ -11,52 +11,34 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.draw.clip
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.Image
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.palette.graphics.Palette
-import com.airbnb.lottie.LottieComposition
-import com.airbnb.lottie.LottieCompositionFactory
-import com.airbnb.lottie.compose.LottieAnimation
-import com.airbnb.lottie.compose.LottieConstants
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-
-internal object CosIslandMedia {
-    private var voiceprint: LottieComposition? = null
-
-    suspend fun voiceprint(context: android.content.Context): LottieComposition? =
-        voiceprint
-            ?: withContext(Dispatchers.IO) {
-                    runCatching {
-                            val json =
-                                context.assets.open("cos/media/voiceprintDark.json").bufferedReader().use {
-                                    it.readText()
-                                }
-                            LottieCompositionFactory.fromJsonStringSync(json, "cos_voiceprint").value
-                        }
-                        .getOrNull()
-                }
-                .also { voiceprint = it }
-}
+import kotlin.math.abs
+import kotlin.math.pow
+import kotlin.random.Random
 
 @Composable
 internal fun Modifier.cosAlbumShake(track: Any?): Modifier {
@@ -84,8 +66,9 @@ internal fun CosCapsuleArtwork(artwork: Drawable, track: Any?, size: Dp) {
 @Composable
 internal fun rememberCosArtTint(artwork: Drawable?): Color {
     var tint by remember { mutableStateOf(Color.Transparent) }
-    LaunchedEffect(artwork) {
-        if (artwork == null) {
+    val ios = islandIosStyle()
+    LaunchedEffect(artwork, ios) {
+        if (artwork == null || ios) {
             tint = Color.Transparent
             return@LaunchedEffect
         }
@@ -106,29 +89,122 @@ internal fun rememberCosArtTint(artwork: Drawable?): Color {
     return animateColorAsState(tint, tween(450), label = "cos_art_tint").value
 }
 
+/** Lift two distinct artwork colors so the waveform stays pastel and legible on black. */
 @Composable
-internal fun CosVoicePrint(playing: Boolean, size: Dp) {
-    val context = LocalContext.current
-    var composition by remember { mutableStateOf<LottieComposition?>(null) }
-    LaunchedEffect(Unit) { composition = CosIslandMedia.voiceprint(context) }
-    val loaded = composition
-    if (playing && loaded != null) {
-        LottieAnimation(
-            composition = loaded,
-            iterations = LottieConstants.IterateForever,
-            modifier = Modifier.size(size),
-        )
-    } else {
-        Canvas(Modifier.size(size)) {
-            val unit = this.size.width / 26f
-            for (i in 0 until 6) {
-                drawRoundRect(
-                    Color.White.copy(alpha = 0.8f),
-                    topLeft = Offset((0.5f + 4.5f * i) * unit, 11.75f * unit),
-                    size = Size(2.5f * unit, 2.5f * unit),
-                    cornerRadius = CornerRadius(1.25f * unit),
-                )
+internal fun rememberVoicePrintTint(artwork: Drawable?): Pair<Color, Color> {
+    val fallback = Color.White to Color(0xFFD9D9D9)
+    var colors by remember { mutableStateOf(fallback) }
+    LaunchedEffect(artwork) {
+        colors =
+            if (artwork == null) fallback
+            else withContext(Dispatchers.Default) {
+                runCatching {
+                    val palette = Palette.from(artwork.toBitmap(64, 64)).generate()
+                    val candidates =
+                        listOfNotNull(
+                                palette.lightVibrantSwatch,
+                                palette.vibrantSwatch,
+                                palette.dominantSwatch,
+                                palette.lightMutedSwatch,
+                                palette.mutedSwatch,
+                            )
+                            .map { swatch ->
+                                val hsv = FloatArray(3)
+                                android.graphics.Color.colorToHSV(swatch.rgb, hsv)
+                                hsv[1] = hsv[1].coerceIn(0.25f, 0.55f)
+                                hsv[2] = hsv[2].coerceIn(0.85f, 0.95f)
+                                Color(android.graphics.Color.HSVToColor(hsv))
+                            }
+                            .distinct()
+                    var pair = candidates.firstOrNull()?.let { it to it } ?: fallback
+                    var greatestDistance = 0f
+                    for (i in candidates.indices) {
+                        for (j in i + 1 until candidates.size) {
+                            val first = candidates[i]
+                            val second = candidates[j]
+                            val red = first.red - second.red
+                            val green = first.green - second.green
+                            val blue = first.blue - second.blue
+                            val distance = red * red + green * green + blue * blue
+                            if (distance > greatestDistance) {
+                                greatestDistance = distance
+                                pair = first to second
+                            }
+                        }
+                    }
+                    if (pair.first.blue - pair.first.red < pair.second.blue - pair.second.red) {
+                        pair.second to pair.first
+                    } else {
+                        pair
+                    }
+                }.getOrDefault(fallback)
             }
+    }
+    val start by animateColorAsState(colors.first, tween(450), label = "cos_waveform_start")
+    val end by animateColorAsState(colors.second, tween(450), label = "cos_waveform_end")
+    return start to end
+}
+
+@Composable
+internal fun CosVoicePrint(
+    playing: Boolean,
+    size: Dp,
+    colors: Pair<Color, Color> = Color.White to Color(0xFFD9D9D9),
+) {
+    val minimum = 2.67f / 20f
+    var heights by remember { mutableStateOf(FloatArray(6) { minimum }) }
+    val velocities = remember { FloatArray(6) }
+    LaunchedEffect(playing) {
+        val targets = FloatArray(6) { minimum }
+        val countdowns = FloatArray(6) { Random.nextFloat() / 3f }
+        val bias = floatArrayOf(2.2f, 1.2f, 0.7f, 0.7f, 1.2f, 2.2f)
+        var previousFrame = withFrameNanos { it }
+        while (true) {
+            val frame = withFrameNanos { it }
+            val elapsed = ((frame - previousFrame) / 1_000_000_000f).coerceIn(0f, 0.05f)
+            previousFrame = frame
+            val next = heights.copyOf()
+            for (i in next.indices) {
+                if (playing) {
+                    countdowns[i] -= elapsed
+                    if (countdowns[i] <= 0f) {
+                        targets[i] = minimum + (1f - minimum) * Random.nextFloat().pow(bias[i])
+                        countdowns[i] += 0.2f + Random.nextFloat() * (1f / 3f - 0.2f)
+                    }
+                }
+                val target = if (playing) targets[i] else minimum
+                /** Substeps keep the spring stable at both low and high display refresh rates. */
+                repeat(4) {
+                    val step = elapsed / 4f
+                    velocities[i] += (180f * (target - next[i]) - 24f * velocities[i]) * step
+                    next[i] = (next[i] + velocities[i] * step).coerceIn(minimum, 1f)
+                }
+                if (!playing && abs(next[i] - minimum) < 0.001f && abs(velocities[i]) < 0.01f) {
+                    next[i] = minimum
+                    velocities[i] = 0f
+                }
+            }
+            heights = next
+            if (!playing && next.all { it == minimum } && velocities.all { it == 0f }) break
+        }
+    }
+    Canvas(Modifier.size(width = size, height = size * (20f / 25.67f))) {
+        val barWidth = this.size.width * (2.67f / 25.67f)
+        val pitch = this.size.width * (4.6f / 25.67f)
+        val brush =
+            Brush.linearGradient(
+                colors = listOf(colors.first, colors.second),
+                start = Offset.Zero,
+                end = Offset(this.size.width, this.size.height),
+            )
+        for (i in heights.indices) {
+            val height = heights[i] * this.size.height
+            drawRoundRect(
+                brush = brush,
+                topLeft = Offset(i * pitch, (this.size.height - height) / 2f),
+                size = Size(barWidth, height),
+                cornerRadius = CornerRadius(barWidth / 2f),
+            )
         }
     }
 }

@@ -70,6 +70,7 @@ internal fun ColorOsPopupMotion(
     allowOutsideInteraction: Boolean,
     secondaryContent: @Composable () -> Unit,
     swipe: NotificationPopupSwipe? = null,
+    glass: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val settings = LocalLunarisBarState.current.settings
@@ -273,6 +274,7 @@ internal fun ColorOsPopupMotion(
                 LunarisBarSurface(
                     shape = popupShape,
                     blurAlpha = if (swipe != null) surfaceAlpha else 1f,
+                    glass = glass,
                     // LocalLunarisBarBlurAlpha (the body fade) applies on top.
                     background =
                         if (useRedesignedMediaBackground) {

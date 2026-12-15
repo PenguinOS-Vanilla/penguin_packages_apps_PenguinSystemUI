@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import com.android.systemui.statusbar.featurepods.popups.ui.compose.StatusBarDynamicIslandContainer as LunarisBarContainer
 import com.android.systemui.statusbar.featurepods.popups.ui.view.DynamicIslandIconFader as LunarisBarIconFader
 import com.android.systemui.statusbar.featurepods.popups.ui.viewmodel.StatusBarPopupChipsViewModelStore as LunarisBarChipsStore
+import android.animation.ValueAnimator
 import android.content.Context
 import android.database.ContentObserver
 import android.graphics.Color
@@ -39,6 +40,7 @@ import com.android.systemui.penguin.StatusBarIsland
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.phone.KeyguardStatusBarView
 import com.android.systemui.statusbar.phone.StatusIconContainer
+import com.android.systemui.statusbar.quickactions.popups.shared.DynamicIslandFeatureSettings
 import com.android.systemui.statusbar.quickactions.popups.ui.compose.StatusBarDynamicIslandContainer
 import com.android.systemui.statusbar.quickactions.popups.ui.compose.dynamicIslandAvoidsAppHandles
 import com.android.systemui.statusbar.quickactions.popups.ui.viewmodel.DynamicIslandChipsViewModelStore
@@ -65,6 +67,7 @@ constructor(
     override fun attach(statusBar: View, onBoundsChanged: (Rect) -> Unit) {
         val context = statusBar.context
         val overlap = StatusIconOverlap(statusBar)
+        val cardCover = CardIconCover(statusBar)
 
         // Lunaris Bar fades the status icons it covers itself, so ours steps aside for it.
         val lunarisFader = LunarisBarIconFader(statusBar as ViewGroup)
@@ -73,7 +76,10 @@ constructor(
             val island = isDynamicIslandSettingEnabled(context)
             lunarisBar.value = isLunarisBarEngine(context)
             overlap.enabled = island && !lunarisBar.value
-            if (!overlap.enabled) overlap.reset()
+            if (!overlap.enabled) {
+                overlap.reset()
+                cardCover.setCovered(false)
+            }
             lunarisFader.setEnabled(island && lunarisBar.value)
         }
         applyEngine()
@@ -95,6 +101,7 @@ constructor(
 
                 override fun onViewDetachedFromWindow(v: View) {
                     context.contentResolver.unregisterContentObserver(settingObserver)
+                    cardCover.setCovered(false)
                 }
             }
         )
@@ -156,6 +163,11 @@ constructor(
                                     onMediaControlPopupVisibilityChanged = {},
                                     onIslandBoundsChanged = reportBounds,
                                     appHandleBounds = appHandleBounds,
+                                    hasHiddenChips = islandViewModel.hasHiddenChips,
+                                    onRestoreHiddenChips = islandViewModel::restoreHiddenChips,
+                                    onCardShownChanged = { shown ->
+                                        cardCover.setCovered(shown && overlap.enabled)
+                                    },
                                 )
                             }
                         }
@@ -195,10 +207,44 @@ constructor(
         }
     }
 
+    /**
+     * Fades the status bar's start and end sides out while an island card is open over them.
+     * Uses the transition alpha, which multiplies the alpha the status bar animates on these
+     * views itself, so the two never fight and closing restores exactly what was there.
+     */
+    private class CardIconCover(statusBar: View) {
+        private val sides =
+            listOfNotNull<View>(
+                statusBar.findViewById(R.id.status_bar_start_side_content),
+                statusBar.findViewById(R.id.status_bar_end_side_content),
+            )
+        private var covered = false
+        private var animator: ValueAnimator? = null
+
+        fun setCovered(cover: Boolean) {
+            if (cover == covered) return
+            covered = cover
+            val from = sides.firstOrNull()?.transitionAlpha ?: return
+            animator?.cancel()
+            animator =
+                ValueAnimator.ofFloat(from, if (cover) 0f else 1f).apply {
+                    duration = if (cover) 150L else 250L
+                    addUpdateListener { a ->
+                        val value = a.animatedValue as Float
+                        sides.forEach { it.transitionAlpha = value }
+                    }
+                    start()
+                }
+        }
+    }
+
     private class StatusIconOverlap(statusBar: View) {
         private val statusIcons: StatusIconContainer? = statusBar.findViewById(R.id.statusIcons)
         private val dotParent: ViewGroup? =
             statusBar.findViewById(R.id.status_bar_end_side_content)
+        /** The clock and notification icons; padded at its end so they stop short of the island. */
+        private val startSide: View? = statusBar.findViewById(R.id.status_bar_start_side_content)
+        private var startSidePadding = -1
         private var dot: View? = null
         /** Views this hid because the island covers them; only these are shown again. */
         private val hidden = mutableSetOf<View>()
@@ -261,6 +307,7 @@ constructor(
             if (!enabled) return
             val childRect = Rect()
             val loc = IntArray(2)
+            clearStartSide(islandBounds, loc)
             var anyOverlap = false
 
             for (child in candidates(icons, parent)) {
@@ -294,7 +341,8 @@ constructor(
                             parent.addView(this, 0)
                         }
                         .also { dot = it }
-            val dotVisibility = if (anyOverlap) View.VISIBLE else View.GONE
+            val dotVisibility =
+                if (anyOverlap && showsDot(parent.context)) View.VISIBLE else View.GONE
             if (dot.visibility != dotVisibility) {
                 dot.visibility = dotVisibility
             }
@@ -302,6 +350,14 @@ constructor(
             // the island once it is laid out.
             dot.post { placeDot(dot, islandBounds) }
         }
+
+        private fun showsDot(context: Context): Boolean =
+            Settings.System.getIntForUser(
+                context.contentResolver,
+                DynamicIslandFeatureSettings.COVERED_ICONS_DOT,
+                1,
+                UserHandle.USER_CURRENT,
+            ) != 0
 
         private fun placeDot(dot: View, islandBounds: Rect) {
             if (dot.visibility != View.VISIBLE || islandBounds.isEmpty) {
@@ -320,7 +376,36 @@ constructor(
                 }
         }
 
+        /**
+         * Notification icons fill the start side up to the camera, so a wider island covers them.
+         * Shrinking the room they have makes the icon container fold the rest into its overflow dot.
+         */
+        private fun clearStartSide(islandBounds: Rect, loc: IntArray) {
+            val side = startSide ?: return
+            if (startSidePadding < 0) startSidePadding = side.paddingEnd
+            var covered = 0
+            if (!islandBounds.isEmpty && side.width > 0) {
+                side.getLocationInWindow(loc)
+                val gap = (4 * side.resources.displayMetrics.density).toInt()
+                covered =
+                    if (side.layoutDirection == View.LAYOUT_DIRECTION_RTL) {
+                        islandBounds.right + gap - loc[0]
+                    } else {
+                        loc[0] + side.width - (islandBounds.left - gap)
+                    }
+                covered = covered.coerceIn(0, side.width)
+            }
+            setStartSideEnd(side, startSidePadding + covered)
+        }
+
+        private fun setStartSideEnd(side: View, end: Int) {
+            if (side.paddingEnd != end) {
+                side.setPaddingRelative(side.paddingStart, side.paddingTop, end, side.paddingBottom)
+            }
+        }
+
         fun reset() {
+            startSide?.let { if (startSidePadding >= 0) setStartSideEnd(it, startSidePadding) }
             hidden.forEach { if (it.visibility == View.INVISIBLE) it.visibility = View.VISIBLE }
             hidden.clear()
             dot?.visibility = View.GONE

@@ -74,6 +74,8 @@ constructor(
                             onMediaControlPopupVisibilityChanged = {
                                 mediaHierarchyManager.isMediaControlPopupShowing = it
                             },
+                            hasHiddenChips = viewModel.hasHiddenChips,
+                            onRestoreHiddenChips = viewModel::restoreHiddenChips,
                         )
                     }
                 }

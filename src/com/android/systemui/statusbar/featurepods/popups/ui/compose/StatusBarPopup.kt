@@ -206,6 +206,10 @@ private fun LunarisBarPopupWindow(
             fastEnter =
                 (viewModel.popupContent as? PopupContentModel.SystemEvent)?.kind ==
                     SystemEventKind.Unlock,
+            // A call card is frosted glass, like the call screen it opens.
+            glass =
+                (viewModel.popupContent as? PopupContentModel.SystemEvent)?.kind ==
+                    SystemEventKind.Call,
             useRedesignedMediaBackground =
                 LocalLunarisBarState.current.alternativeMedia &&
                     (viewModel.popupContent as? PopupContentModel.Media)?.useRedesignedMedia ==

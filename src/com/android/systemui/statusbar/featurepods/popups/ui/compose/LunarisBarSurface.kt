@@ -115,6 +115,7 @@ internal fun LunarisBarSurface(
     background: (@Composable BoxScope.() -> Unit)? = null,
     blurAlpha: Float = 1f,
     restingProgress: Float? = null,
+    glass: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
     val settings = LocalLunarisBarState.current.settings
@@ -123,7 +124,7 @@ internal fun LunarisBarSurface(
         if (resting) colors.miniSurface.copy(alpha = settings.collapsedOpacity)
         else if (mini) colors.miniSurface else colors.surface
     val foreground = if (mini) colors.miniContent else colors.content
-    val blur = !mini && settings.enabled("capsule_blur", false)
+    val blur = !mini && (glass || settings.enabled("capsule_blur", false))
     val elevation = if (settings.shadow(colors.dark)) settings.shadowElevation.dp else 0.dp
     val restBlend = restingProgress?.coerceIn(0f, 1f)?.takeIf { resting && mini }
     val blendedBorder =

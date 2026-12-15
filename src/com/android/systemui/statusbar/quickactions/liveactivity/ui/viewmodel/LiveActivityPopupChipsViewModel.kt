@@ -157,11 +157,16 @@ constructor(
             runCatching { notification.smallIcon?.loadDrawable(context) }
                 .getOrNull()
                 ?.let { Icon.Loaded(it, ContentDescription.Loaded(appName)) }
+        val appIcon =
+            runCatching { context.packageManager.getApplicationIcon(packageName) }
+                .getOrNull()
+                ?.let { Icon.Loaded(it, ContentDescription.Loaded(appName)) }
         return LiveActivityPopupModel(
             key = key,
             packageName = packageName,
             appName = appName,
             icon = icon,
+            appIcon = appIcon,
             title =
                 (content.title ?: metric?.label)?.toString()?.takeIf { it.isNotBlank() },
             text = content.text?.toString()?.takeIf { it.isNotBlank() },

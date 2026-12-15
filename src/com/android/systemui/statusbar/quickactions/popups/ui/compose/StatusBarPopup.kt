@@ -63,6 +63,8 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
@@ -113,6 +115,8 @@ fun StatusBarPopup(
     onPage: (Int) -> Unit = {},
     cos: Boolean = false,
     stackedChips: List<PopupChipModel.Shown>? = null,
+    /** The island's centre: cards sit under it, even when opened from the round bubble. */
+    islandCenterX: Float? = null,
 ) {
     val stacked = stackedChips != null
     val density = Density(LocalContext.current)
@@ -120,13 +124,23 @@ fun StatusBarPopup(
         with(density) { dimensionResource(R.dimen.status_bar_height).roundToPx() }
     val edgePaddingPx = with(density) { PopupEdgePadding.roundToPx() }
     val cardLayout = rememberIslandCardLayout()
+    // Fluid cards grow out of the island itself, so they always start at the capsule's top.
+    val coverCutout = cardLayout.coverCutout || rememberFluidIslandMotion()
     val topOffsetPx = with(density) { cardLayout.topOffset.roundToPx() }
     val cameraBottomPx = LocalView.current.rootWindowInsets?.displayCutout?.let { cutout ->
         cutout.boundingRectTop.takeUnless { it.isEmpty }?.bottom
     }
     val popupTopPx = chipBoundsInScreen?.top?.toInt()
+    // A window cannot sit above the screen's top. When the card would have to (a tall iOS-height
+    // capsule over the cutout), the window stays at 0 and the card's top padding shrinks instead,
+    // so the card still starts at the capsule's top and lands on it as it closes.
+    val windowTopOverflowPx =
+        popupTopPx?.let { top ->
+            if (!coverCutout) 0
+            else (top - edgePaddingPx + topOffsetPx).coerceAtLeast(-edgePaddingPx).coerceAtMost(0)
+        } ?: 0
     // The capsule is drawn over the camera with a translation, away from where it is laid out.
-    val chipCenterX = chipBoundsInScreen?.center?.x
+    val chipCenterX = islandCenterX ?: chipBoundsInScreen?.center?.x
     val positionProvider =
         remember(
             popupTopPx,
@@ -134,7 +148,7 @@ fun StatusBarPopup(
             cameraBottomPx,
             statusBarHeightPx,
             edgePaddingPx,
-            cardLayout.coverCutout,
+            coverCutout,
             topOffsetPx,
         ) {
             object : PopupPositionProvider {
@@ -159,10 +173,10 @@ fun StatusBarPopup(
                             if (popupTopPx != null) {
                                 // Over the cutout the card opens from the top of the capsule.
                                 val top = popupTopPx - edgePaddingPx
-                                (if (cardLayout.coverCutout) top
+                                (if (coverCutout) top
                                     else top.coerceAtLeast(cameraBottomPx ?: 0))
                                     .plus(topOffsetPx)
-                                    .coerceAtLeast(-edgePaddingPx)
+                                    .coerceAtLeast(0)
                             } else anchorBounds.top + statusBarHeightPx + topOffsetPx,
                     )
             }
@@ -238,8 +252,11 @@ fun StatusBarPopup(
         val fluidBlurPx = with(density) { FluidBlur.toPx() }
         val fluidCornerPx = with(density) { FluidCardCorner.toPx() }
         var stackTopCardHeight by remember { mutableFloatStateOf(0f) }
-        // The window blur ignores the veil and the layer alpha, so it fades with them.
-        val glassAlpha = remember { { alpha.value * (1f - veil.value) } }
+        // The window blur ignores the veil and the layer alpha, so it fades with them. The morph
+        // stays at 1 outside fluid motion.
+        val glassAlpha = remember {
+            { alpha.value * (1f - veil.value) * fluidContentAlpha(morph.value) }
+        }
         val fluid = rememberFluidIslandMotion()
         val colorMode = rememberPopupColorMode()
         val skipMotionOnDismiss = colorMode == POPUP_COLOR_MODE_BLUR
@@ -291,36 +308,20 @@ fun StatusBarPopup(
                 return@LaunchedEffect
             }
             if (fluid) {
+                // One spring drives the whole morph; the shape, the content's zoom, fade and blur
+                // all follow it (see the graphics layers below), so opening and closing are the
+                // same motion run both ways and a close mid-open just turns around.
                 if (isVisible && popupBoundsInScreen != null) {
-                    // The island itself grows into the card: black at first, its content
-                    // sharpening out of a blur as the spring settles.
                     scaleX.snapTo(1f)
                     scaleY.snapTo(1f)
                     translationY.snapTo(0f)
-                    morph.snapTo(0f)
-                    veil.snapTo(1f)
-                    blur.snapTo(fluidBlurPx)
+                    veil.snapTo(0f)
+                    blur.snapTo(0f)
                     alpha.snapTo(1f)
-                    coroutineScope {
-                        launch { morph.animateTo(1f, spring(dampingRatio = 0.74f, stiffness = 320f)) }
-                        launch {
-                            veil.animateTo(0f, tween(240, delayMillis = 110, easing = FastOutSlowInEasing))
-                        }
-                        launch {
-                            blur.animateTo(0f, tween(320, delayMillis = 60, easing = FastOutSlowInEasing))
-                        }
-                    }
+                    if (morph.value >= 1f) morph.snapTo(0f)
+                    morph.animateTo(1f, FluidOpenSpring)
                 } else if (!isVisible) {
-                    coroutineScope {
-                        launch { veil.animateTo(1f, tween(140, easing = FastOutSlowInEasing)) }
-                        launch { blur.animateTo(fluidBlurPx, tween(160)) }
-                        launch {
-                            morph.animateTo(
-                                0f,
-                                spring(dampingRatio = 0.86f, stiffness = 420f, visibilityThreshold = 0.002f),
-                            )
-                        }
-                    }
+                    morph.animateTo(0f, FluidCloseSpring)
                 }
                 return@LaunchedEffect
             }
@@ -444,7 +445,12 @@ fun StatusBarPopup(
 
             Box(
                 modifier =
-                    Modifier.padding(horizontal = cardLayout.sideMargin, vertical = PopupEdgePadding)
+                    Modifier.padding(
+                            start = cardLayout.sideMargin,
+                            end = cardLayout.sideMargin,
+                            top = PopupEdgePadding + with(density) { windowTopOverflowPx.toDp() },
+                            bottom = PopupEdgePadding,
+                        )
                         .wrapContentSize()
                         .onGloballyPositioned { coordinates ->
                             popupBoundsInScreen = coordinates.boundsInScreen(popupView)
@@ -476,29 +482,62 @@ fun StatusBarPopup(
                                         )
                                 }
                             } else if (fluid) {
-                                this.transformOrigin = transformOrigin
+                                // It grows down from the island; any swell keeps its top there.
+                                this.transformOrigin =
+                                    TransformOrigin(transformOrigin.pivotFractionX, 0f)
                                 val f = morph.value
                                 // Past 1 the spring swells the card a touch before it settles.
-                                val swell = 1f + (f - 1f).coerceAtLeast(0f) * 0.5f
+                                val swell = 1f + (f - 1f).coerceAtLeast(0f) * 0.6f
                                 this.scaleX = swell
                                 this.scaleY = swell
+                                this.renderEffect = null
                                 val chip = chipBoundsInScreen
                                 val popup = popupBoundsInScreen
                                 this.clip = f < 0.999f && chip != null && popup != null
                                 if (this.clip && chip != null && popup != null) {
+                                    val from = chip.translate(-popup.left, -popup.top)
                                     this.shape =
-                                        IslandMorphShape(
-                                            chip.translate(-popup.left, -popup.top),
-                                            f,
-                                            fluidCornerPx,
-                                        )
+                                        if (stacked && stackTopCardHeight > 0f) {
+                                            // Only the top card grows out of the island; the
+                                            // cards under it slide out from beneath it.
+                                            IslandStackMorphShape(
+                                                from,
+                                                f,
+                                                fluidCornerPx,
+                                                stackTopCardHeight,
+                                            )
+                                        } else {
+                                            IslandMorphShape(from, f, fluidCornerPx)
+                                        }
                                 }
                             } else {
                                 this.transformOrigin = transformOrigin
                             }
                         }
                         .then(
-                            if (cos || fluid) {
+                            if (fluid) {
+                                // The island is black under the card's content until it is in.
+                                Modifier.drawWithContent {
+                                    // Solid until the content is fully in, so the blob never
+                                    // looks see-through; then it clears for glass cards.
+                                    val base = 1f - ((morph.value - 0.55f) / 0.35f).coerceIn(0f, 1f)
+                                    if (base > 0f) {
+                                        // A stack only blacks out its top card, the one that
+                                        // comes out of the island.
+                                        val top =
+                                            if (stacked && stackTopCardHeight > 0f) {
+                                                Size(size.width, stackTopCardHeight)
+                                            } else size
+                                        drawRoundRect(
+                                            Color.Black,
+                                            size = top,
+                                            cornerRadius = CornerRadius(fluidCornerPx),
+                                            alpha = base,
+                                        )
+                                    }
+                                    drawContent()
+                                }
+                            } else if (cos) {
                                 Modifier.drawWithContent {
                                     drawContent()
                                     val v = veil.value
@@ -577,7 +616,30 @@ fun StatusBarPopup(
                                     Modifier
                                 }
                             )
-                            .graphicsLayer { translationX = pageFollow.value }
+                            .graphicsLayer {
+                                translationX = pageFollow.value
+                                if (fluid) {
+                                    // The content zooms out of the island with the shape, from the
+                                    // island's width, and sharpens out of a blur as it lands.
+                                    val f = morph.value.coerceIn(0f, 1f)
+                                    val chip = chipBoundsInScreen
+                                    val popup = popupBoundsInScreen
+                                    val from =
+                                        if (chip != null && popup != null && popup.width > 0f) {
+                                            (chip.width / popup.width).coerceIn(0.2f, 1f)
+                                        } else 0.4f
+                                    val zoom = from + (1f - from) * f
+                                    this.scaleX = zoom
+                                    this.scaleY = zoom
+                                    this.transformOrigin =
+                                        TransformOrigin(transformOrigin.pivotFractionX, 0f)
+                                    this.alpha = fluidContentAlpha(morph.value)
+                                    val radius = fluidBlurPx * (1f - ((f - 0.1f) / 0.75f).coerceIn(0f, 1f))
+                                    this.renderEffect =
+                                        if (radius > 0.5f) BlurEffect(radius, radius, TileMode.Decal)
+                                        else null
+                                }
+                            }
                 ) {
                     if (stackedChips != null) {
                         CompositionLocalProvider(
@@ -684,6 +746,16 @@ private val FluidBlur = 18.dp
 private val FluidCardCorner = 32.dp
 internal const val FluidCardCloseMillis = 380
 
+/** iOS opens the island with a lively spring: it overshoots a few percent and settles. */
+private val FluidOpenSpring = spring<Float>(dampingRatio = 0.68f, stiffness = 230f)
+
+/** Closing is quicker and nearly critically damped; the island itself bounces as it lands. */
+private val FluidCloseSpring =
+    spring<Float>(dampingRatio = 0.9f, stiffness = 380f, visibilityThreshold = 0.002f)
+
+/** The card's content shows over the middle of the morph, gone near the island on both ways. */
+private fun fluidContentAlpha(morph: Float): Float = ((morph - 0.15f) / 0.5f).coerceIn(0f, 1f)
+
 /**
  * Whether the Penguin island morphs its cards out of the capsule. The Penguin island always
  * draws the ColorOS capsule, so this replaces the ColorOS card reveal when on.
@@ -711,6 +783,38 @@ private class IslandMorphShape(
         val bottom = mix(from.bottom, size.height)
         val r = minOf(mix(from.height / 2f, cornerPx), (right - left) / 2f, (bottom - top) / 2f)
         return Outline.Rounded(RoundRect(left, top, right, bottom, CornerRadius(r.coerceAtLeast(0f))))
+    }
+}
+
+/**
+ * A stack under fluid motion: its top card morphs between the island capsule [from] (0) and
+ * itself (1); below it nothing is clipped, the lower cards tuck under the top card themselves.
+ */
+private class IslandStackMorphShape(
+    private val from: Rect,
+    private val fraction: Float,
+    private val cornerPx: Float,
+    private val topHeight: Float,
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val f = fraction.coerceIn(0f, 1f)
+        fun mix(a: Float, b: Float) = a + (b - a) * f
+        val cardBottom = topHeight.coerceAtMost(size.height)
+        val left = mix(from.left, 0f)
+        val top = mix(from.top, 0f)
+        val right = mix(from.right, size.width)
+        val bottom = mix(from.bottom, cardBottom)
+        val r = minOf(mix(from.height / 2f, cornerPx), (right - left) / 2f, (bottom - top) / 2f)
+        val card =
+            Path().apply {
+                addRoundRect(RoundRect(left, top, right, bottom, CornerRadius(r.coerceAtLeast(0f))))
+            }
+        val rest = Path().apply { addRect(Rect(0f, cardBottom, size.width, size.height)) }
+        return Outline.Generic(Path.combine(PathOperation.Union, card, rest))
     }
 }
 
