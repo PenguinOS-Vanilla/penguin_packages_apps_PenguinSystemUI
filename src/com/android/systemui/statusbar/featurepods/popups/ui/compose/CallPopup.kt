@@ -23,6 +23,12 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -31,7 +37,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -39,6 +47,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -54,6 +65,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 @Composable
 internal fun CallPopup(
@@ -163,7 +177,15 @@ internal fun CallPopup(
             }
         }
 
-    LunarisBarCard(modifier) {
+    val openCall = actions.firstOrNull { it.role == PopupActionRole.OpenApp }?.onClick
+    val ringing = actions.any { it.role == PopupActionRole.AnswerCall }
+    val glow = rememberRingingGlow(ringing && !settings.isReducedMotion)
+
+    LunarisBarCard(
+        modifier
+            .then(if (openCall != null) Modifier.clickable(onClick = openCall) else Modifier)
+            .then(if (ringing) Modifier.ringingGlow(glow) else Modifier)
+    ) {
         Box(Modifier.fillMaxWidth()) {
             Box(Modifier.padding(end = if (model.appIcon != null) 36.dp else 0.dp)) {
                 LunarisBarCardHeader(
@@ -199,6 +221,37 @@ internal fun CallPopup(
             LocalLunarisBarColors.current.accent,
         )
     }
+}
+
+private val RingingGlowColor = Color(0xFF34C759)
+
+/** Phase of the green glow that drifts through the left half of a ringing call card. */
+@Composable
+private fun rememberRingingGlow(animate: Boolean): State<Float> {
+    if (!animate) return remember { mutableFloatStateOf(0.5f) }
+    return rememberInfiniteTransition(label = "ringing_glow")
+        .animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(2400, easing = LinearEasing)),
+            label = "ringing_glow_phase",
+        )
+}
+
+private fun Modifier.ringingGlow(phase: State<Float>): Modifier = drawBehind {
+    val angle = phase.value * 2f * PI.toFloat()
+    val center =
+        Offset(size.width * (0.2f + 0.12f * sin(angle)), size.height * (0.5f + 0.2f * cos(angle)))
+    val radius = maxOf(size.height, size.width * 0.3f) * (1f + 0.15f * sin(angle * 2f))
+    drawCircle(
+        Brush.radialGradient(
+            listOf(RingingGlowColor.copy(alpha = 0.3f + 0.1f * cos(angle)), Color.Transparent),
+            center = center,
+            radius = radius,
+        ),
+        radius = radius,
+        center = center,
+    )
 }
 
 /** Keeps each control's pending refresh independent and discards superseded reads. */

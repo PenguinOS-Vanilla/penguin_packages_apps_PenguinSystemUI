@@ -5,6 +5,14 @@
 
 package com.android.systemui.statusbar.quickactions.popups.ui.compose
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.LinearOutSlowInEasing
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.keyframes
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -30,12 +38,17 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
@@ -61,6 +74,7 @@ private val CallCardShape = RoundedCornerShape(36.dp)
 private val CallButtonSize = 56.dp
 private val CallEndRed = Color(0xFFFF453A)
 private val CallAnswerGreen = Color(0xFF30D158)
+private const val RING_PERIOD_MS = 1600
 
 /** The expanded island of a call: who it is, how long it has run and the call's own buttons. */
 @Composable
@@ -75,20 +89,30 @@ fun CallIslandCard(
         rememberPopupColorMode().let {
             if (it == POPUP_COLOR_MODE_DEFAULT && !glass) POPUP_COLOR_MODE_SOLID_BLACK else it
         }
+    val openCall = call.onOpen
     PopupSurface(
         shape = CallCardShape,
         colorMode = colorMode,
-        modifier = modifier.widthIn(min = 320.dp, max = 420.dp),
+        modifier =
+            modifier
+                .widthIn(min = 320.dp, max = 420.dp)
+                // The card itself opens the call screen, like the heads-up it replaces.
+                .then(
+                    if (openCall != null) Modifier.pressScale(pressedScale = 0.97f, onClick = openCall)
+                    else Modifier
+                ),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 18.dp),
             verticalArrangement = Arrangement.spacedBy(18.dp),
         ) {
+            val avatarSize = if (call.incoming) 48.dp else 56.dp
             Row(
+                modifier = if (call.incoming) Modifier.ringingGlow(avatarSize) else Modifier,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CallAvatar(call, model.title, size = if (call.incoming) 48.dp else 56.dp)
+                CallAvatar(call, model.title, size = avatarSize)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = model.title,
@@ -108,21 +132,23 @@ fun CallIslandCard(
                 }
                 if (call.incoming) {
                     call.onDecline?.let {
-                        CallFilledButton(
+                        RingingCallButton(
                             Icons.Filled.CallEnd,
                             stringResource(PenguinR.string.dynamic_island_call_decline),
                             CallEndRed,
                             48.dp,
                             it,
+                            ringing = Ringing.Decline,
                         )
                     }
                     call.onAnswer?.let {
-                        CallFilledButton(
+                        RingingCallButton(
                             Icons.Filled.Call,
                             stringResource(PenguinR.string.dynamic_island_call_answer),
                             CallAnswerGreen,
                             48.dp,
                             it,
+                            ringing = Ringing.Answer,
                         )
                     }
                 } else {
@@ -274,6 +300,62 @@ private fun CallToggleButton(
     }
 }
 
+private enum class Ringing { Answer, Decline }
+
+/**
+ * A ringing call's glow: green waves leave the caller's photo and fade out at the middle of the
+ * card, over a soft light on its left side.
+ */
+@Composable
+private fun Modifier.ringingGlow(avatarSize: Dp): Modifier {
+    val transition = rememberInfiniteTransition(label = "call glow")
+    val phase by
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(RING_PERIOD_MS, easing = LinearEasing)),
+            label = "call glow phase",
+        )
+    return drawBehind {
+        val center = Offset(avatarSize.toPx() / 2f, size.height / 2f)
+        val start = avatarSize.toPx() / 2f
+        // The row spans the card less its side padding, so its middle is the card's.
+        val reach = size.width / 2f - center.x
+        val bleed = size.height
+        val breath = 0.75f + 0.25f * kotlin.math.sin(phase * 2f * Math.PI.toFloat())
+        drawRect(
+            brush =
+                Brush.horizontalGradient(
+                    0f to CallAnswerGreen.copy(alpha = 0.26f * breath),
+                    1f to Color.Transparent,
+                    startX = -bleed,
+                    endX = size.width / 2f,
+                ),
+            topLeft = Offset(-bleed, -bleed),
+            size = Size(size.width / 2f + bleed, size.height + 2 * bleed),
+        )
+        for (offset in floatArrayOf(0f, 1f / 3f, 2f / 3f)) {
+            val p = (phase + offset) % 1f
+            val radius = start + (reach - start) * FastOutSlowInEasing.transform(p)
+            if (radius <= 0f) continue
+            val alpha = 0.55f * (1f - p)
+            drawCircle(
+                brush =
+                    Brush.radialGradient(
+                        0f to Color.Transparent,
+                        0.6f to CallAnswerGreen.copy(alpha = alpha * 0.35f),
+                        0.88f to CallAnswerGreen.copy(alpha = alpha),
+                        1f to Color.Transparent,
+                        center = center,
+                        radius = radius,
+                    ),
+                radius = radius,
+                center = center,
+            )
+        }
+    }
+}
+
 @Composable
 private fun CallFilledButton(
     icon: ImageVector,
@@ -296,5 +378,111 @@ private fun CallFilledButton(
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(size * 0.46f))
+    }
+}
+
+@Composable
+private fun RingingCallButton(
+    icon: ImageVector,
+    label: String,
+    color: Color,
+    size: Dp,
+    onClick: () -> Unit,
+    ringing: Ringing,
+) {
+    val transition = rememberInfiniteTransition(label = "call button")
+    // Answer rings: the handset shakes, the key bumps and a halo leaves it. Decline rocks gently
+    // in the pause between rings.
+    val tilt by
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 0f,
+            animationSpec =
+                infiniteRepeatable(
+                    keyframes {
+                        durationMillis = RING_PERIOD_MS
+                        if (ringing == Ringing.Answer) {
+                            0f at 0
+                            -18f at 60
+                            18f at 130
+                            -16f at 200
+                            16f at 270
+                            -10f at 340
+                            8f at 410
+                            0f at 480
+                        } else {
+                            0f at 800
+                            -12f at 1050
+                            6f at 1300
+                            0f at 1500
+                        }
+                    }
+                ),
+            label = "call button tilt",
+        )
+    val bump by
+        transition.animateFloat(
+            initialValue = 1f,
+            targetValue = 1f,
+            animationSpec =
+                infiniteRepeatable(
+                    keyframes {
+                        durationMillis = RING_PERIOD_MS
+                        if (ringing == Ringing.Answer) {
+                            1f at 0
+                            1.08f at 160
+                            1f at 520
+                        } else {
+                            1f at 800
+                            0.94f at 1050
+                            1f at 1400
+                        }
+                    }
+                ),
+            label = "call button bump",
+        )
+    val halo by
+        transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec =
+                infiniteRepeatable(tween(RING_PERIOD_MS, easing = LinearOutSlowInEasing)),
+            label = "call button halo",
+        )
+    Box(
+        modifier =
+            Modifier.size(size)
+                .graphicsLayer {
+                    scaleX = bump
+                    scaleY = bump
+                }
+                .then(
+                    if (ringing != Ringing.Answer) Modifier
+                    else
+                        Modifier.drawBehind {
+                            val radius = this.size.minDimension / 2f
+                            drawCircle(
+                                color = color.copy(alpha = 0.45f * (1f - halo)),
+                                radius = radius * (1f + 0.35f * halo),
+                            )
+                        }
+                )
+                .clip(CircleShape)
+                .background(color)
+                .border(0.5.dp, Color.White.copy(alpha = 0.12f), CircleShape)
+                .pressScale(onClick = onClick)
+                .semantics {
+                    role = Role.Button
+                    contentDescription = label
+                },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            icon,
+            contentDescription = null,
+            tint = Color.White,
+            modifier =
+                Modifier.size(size * 0.46f).graphicsLayer { rotationZ = tilt },
+        )
     }
 }
