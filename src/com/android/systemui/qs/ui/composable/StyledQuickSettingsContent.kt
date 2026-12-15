@@ -208,23 +208,44 @@ fun ContentScope.StyledQuickSettingsContent(
     modifier: Modifier = Modifier,
     mediaSquishiness: () -> Float = { 1f },
 ) {
+    // The cards' glass is a window blur region, which the content's alpha doesn't reach: fade it
+    // with the content, or its empty cards show under QQS as the shade is pulled into QS.
+    val outerGlass = LocalGlassBlurAlpha.current
+    val contentGlass =
+        remember(outerGlass) {
+            { outerGlass() * (Elements.QuickSettingsContent.currentAlpha() ?: 1f) }
+        }
     CompositionLocalProvider(LocalQsPanelStyle provides viewModel.panelStyle) {
         when (viewModel.panelStyle) {
             QsPanelStyle.Default,
             QsPanelStyle.Stock ->
                 DefaultQuickSettingsContent(viewModel, mediaInRow, modifier, mediaSquishiness)
             QsPanelStyle.Penguin -> PenguinGridQuickSettings(viewModel, modifier)
+            // Their glass is dark in both themes, as the Penguin panel's: use the dark palette.
             QsPanelStyle.MyUi ->
-                MyUiQuickSettingsContent(viewModel, modifier, mediaSquishiness)
-            QsPanelStyle.Harmony -> HarmonyQuickSettingsContent(viewModel, modifier)
-            QsPanelStyle.OneUi -> OneUiQuickSettingsContent(viewModel, modifier)
-            QsPanelStyle.ColorOs -> ColorOsQuickSettingsContent(viewModel, modifier)
+                CompositionLocalProvider(LocalGlassBlurAlpha provides contentGlass) {
+                    PenguinGridTheme {
+                        MyUiQuickSettingsContent(viewModel, modifier, mediaSquishiness)
+                    }
+                }
+            QsPanelStyle.Harmony ->
+                CompositionLocalProvider(LocalGlassBlurAlpha provides contentGlass) {
+                    PenguinGridTheme { HarmonyQuickSettingsContent(viewModel, modifier) }
+                }
+            QsPanelStyle.OneUi ->
+                CompositionLocalProvider(LocalGlassBlurAlpha provides contentGlass) {
+                    PenguinGridTheme { OneUiQuickSettingsContent(viewModel, modifier) }
+                }
+            QsPanelStyle.ColorOs ->
+                CompositionLocalProvider(LocalGlassBlurAlpha provides contentGlass) {
+                    ColorOsQuickSettingsContent(viewModel, modifier)
+                }
             QsPanelStyle.Lunaris ->
                 // Bows its rows itself, by row, as Lunaris' own panel does.
                 CompositionLocalProvider(
                     com.android.systemui.penguin.LocalLunarisSwitchArc provides null
                 ) {
-                    LunarisQuickSettingsContent(viewModel, modifier)
+                    PenguinGridTheme { LunarisQuickSettingsContent(viewModel, modifier) }
                 }
         }
     }
@@ -635,7 +656,10 @@ fun ContentScope.ColorOsHeader(
                 null
             },
         sliders = { width, height ->
-            Element(key = Elements.BrightnessSlider, modifier = Modifier) {
+            // Not a shared element: these rows are part of the connectivity block, which
+            // cross-fades between QQS and QS. Shared, the sliders were drawn only in the fading
+            // QQS copy and vanished until the transition ended.
+            Box {
                 Row(
                     modifier =
                         Modifier.fillMaxWidth()

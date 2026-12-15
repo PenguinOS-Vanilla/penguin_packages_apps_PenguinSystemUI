@@ -475,9 +475,15 @@ private fun ContentScope.PenguinGridPages(
             PenguinTilePanelExpansion.spec != null
     val progress = remember { Animatable(0f) }
     LaunchedEffect(expanded) {
+        // No overshoot, and a fine threshold: the default 0.01 ends the spring early and the
+        // scaled sheet then jumps its last few pixels into place.
         progress.animateTo(
             if (expanded) 1f else 0f,
-            spring(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow),
+            spring(
+                dampingRatio = Spring.DampingRatioNoBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+                visibilityThreshold = 0.0005f,
+            ),
         )
     }
     val sheetShowing = expanded || progress.value > 0.01f
