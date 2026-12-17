@@ -139,8 +139,10 @@ public class WallpaperDepthUtils implements DepthSubject {
     // Window bounds of the lock screen clocks; the subject is drawn only inside them.
     private final ArrayMap<Object, Rect> mClockBounds = new ArrayMap<>();
     private final Path mClockClip = new Path();
-    private final Path mGlassHoles = new Path();
-    private final RectF mGlassHole = new RectF();
+    private final java.util.ArrayList<RectF> mGlassHoleRects = new java.util.ArrayList<>();
+    private float[] mGlassHoleCorners = new float[8];
+    private int mGlassHoleCount;
+    private final Paint mGlassHolePaint = newGlassHolePaint();
     private final Matrix mGlassMatrix = new Matrix();
     private final int[] mGlassParentLoc = new int[2];
 
@@ -155,10 +157,9 @@ public class WallpaperDepthUtils implements DepthSubject {
         mLockScreenBackground = new FrameLayout(mContext) {
             @Override
             public void draw(Canvas canvas) {
-                canvas.save();
-                clipOutGlass(this, canvas);
+                final int holes = saveForGlassHoles(this, canvas);
                 super.draw(canvas);
-                canvas.restore();
+                cutGlassHoles(canvas, holes);
             }
 
             @Override
@@ -189,10 +190,13 @@ public class WallpaperDepthUtils implements DepthSubject {
                 }
                 getLocationInWindow(mLoc);
                 canvas.save();
-                clipOutGlass(this, canvas);
-                if (!mClockBounds.isEmpty()) {
+                if (mClockBounds.size() == 1) {
                     // Only over the clock: elsewhere the subject would cover the media card,
                     // the lock icon and the other lock screen items
+                    final Rect clock = mClockBounds.valueAt(0);
+                    canvas.clipRect(clock.left - mLoc[0], clock.top - mLoc[1],
+                            clock.right - mLoc[0], clock.bottom - mLoc[1]);
+                } else if (!mClockBounds.isEmpty()) {
                     mClockClip.rewind();
                     for (int i = 0; i < mClockBounds.size(); i++) {
                         Rect clock = mClockBounds.valueAt(i);
@@ -206,7 +210,9 @@ public class WallpaperDepthUtils implements DepthSubject {
                     canvas.clipOutRect(card.left - mLoc[0], card.top - mLoc[1],
                             card.right - mLoc[0], card.bottom - mLoc[1]);
                 }
+                final int holes = saveForGlassHoles(this, canvas);
                 super.draw(canvas);
+                cutGlassHoles(canvas, holes);
                 canvas.restore();
             }
 
@@ -263,29 +269,54 @@ public class WallpaperDepthUtils implements DepthSubject {
 
     /**
      * Leaves the glass regions (notification cards, shortcuts) undrawn, so their window blur of
-     * the real wallpaper behind the window shows instead of this sharp copy.
+     * the real wallpaper behind the window shows instead of this sharp copy. The holes are cut
+     * out of a layer on the GPU: clipping out their union path made Skia draw a full-screen
+     * mask on the CPU and upload it on every frame the cards moved.
+     *
+     * @return the save count for {@link #cutGlassHoles}, or -1 when there is nothing to cut
      */
-    private void clipOutGlass(View view, Canvas canvas) {
+    private int saveForGlassHoles(View view, Canvas canvas) {
+        mGlassHoleCount = 0;
         if (GlassBackdrop.INSTANCE.getRegions().isEmpty()
                 || !(view.getParent() instanceof View parent)) {
-            return;
+            return -1;
         }
         parent.getLocationInWindow(mGlassParentLoc);
         // The views are scaled with the wallpaper zoom.
         view.getMatrix().invert(mGlassMatrix);
-        mGlassHoles.rewind();
+        final float dx = mGlassParentLoc[0] + view.getLeft();
+        final float dy = mGlassParentLoc[1] + view.getTop();
         for (GlassBackdrop.Region region : GlassBackdrop.INSTANCE.getRegions().values()) {
             if (region.liveAlpha() <= 0f) continue;
             final androidx.compose.ui.geometry.Rect b = region.liveBounds();
-            final float dx = mGlassParentLoc[0] + view.getLeft();
-            final float dy = mGlassParentLoc[1] + view.getTop();
-            mGlassHole.set(b.getLeft() - dx, b.getTop() - dy, b.getRight() - dx,
-                    b.getBottom() - dy);
-            mGlassMatrix.mapRect(mGlassHole);
-            final float corner = mGlassMatrix.mapRadius(region.getCorner());
-            mGlassHoles.addRoundRect(mGlassHole, corner, corner, Path.Direction.CW);
+            if (mGlassHoleCount == mGlassHoleRects.size()) mGlassHoleRects.add(new RectF());
+            if (mGlassHoleCount == mGlassHoleCorners.length) {
+                mGlassHoleCorners = java.util.Arrays.copyOf(mGlassHoleCorners,
+                        mGlassHoleCount * 2);
+            }
+            final RectF hole = mGlassHoleRects.get(mGlassHoleCount);
+            hole.set(b.getLeft() - dx, b.getTop() - dy, b.getRight() - dx, b.getBottom() - dy);
+            mGlassMatrix.mapRect(hole);
+            mGlassHoleCorners[mGlassHoleCount++] = mGlassMatrix.mapRadius(region.getCorner());
         }
-        canvas.clipOutPath(mGlassHoles);
+        if (mGlassHoleCount == 0) return -1;
+        return canvas.saveLayer(0f, 0f, view.getWidth(), view.getHeight(), null);
+    }
+
+    private void cutGlassHoles(Canvas canvas, int save) {
+        if (save < 0) return;
+        for (int i = 0; i < mGlassHoleCount; i++) {
+            final float corner = mGlassHoleCorners[i];
+            canvas.drawRoundRect(mGlassHoleRects.get(i), corner, corner, mGlassHolePaint);
+        }
+        canvas.restoreToCount(save);
+    }
+
+    private static Paint newGlassHolePaint() {
+        final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setXfermode(new android.graphics.PorterDuffXfermode(
+                android.graphics.PorterDuff.Mode.DST_OUT));
+        return paint;
     }
 
     private static void setNonInteractive(View view) {

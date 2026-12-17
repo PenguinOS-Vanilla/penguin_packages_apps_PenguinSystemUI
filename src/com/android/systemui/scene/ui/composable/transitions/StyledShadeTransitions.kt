@@ -80,8 +80,12 @@ fun TransitionBuilder.styledToNotificationsShadeTransition(
 
     distance = FixedDistance(ShadeRevealDistance)
     if (cascade) {
-        // The cards carry the motion themselves; the panel only fades in under them.
-        fractionRange(end = 0.3f) { fade(NotificationsShade.Elements.Panel) }
+        // The cards carry the motion themselves; they and the panel only fade at the start, so
+        // a closing shade does not leave the cards and their blur behind.
+        fractionRange(end = 0.3f) {
+            fade(NotificationsShade.Elements.Panel)
+            fade(Notifications.Elements.StackPlaceholder)
+        }
     } else {
         oxygenPanelReveal(NotificationsShade.Elements.Panel)
         fractionRange(start = .05f, end = 0.5f) { fade(Notifications.Elements.StackPlaceholder) }

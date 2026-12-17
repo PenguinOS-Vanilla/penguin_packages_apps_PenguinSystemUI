@@ -124,8 +124,9 @@ fun StatusBarPopup(
         with(density) { dimensionResource(R.dimen.status_bar_height).roundToPx() }
     val edgePaddingPx = with(density) { PopupEdgePadding.roundToPx() }
     val cardLayout = rememberIslandCardLayout()
-    // Fluid cards grow out of the island itself, so they always start at the capsule's top.
-    val coverCutout = cardLayout.coverCutout || rememberFluidIslandMotion()
+    // Fluid cards grow out of the island itself, so they start at the capsule's top; the others
+    // open under the cutout.
+    val coverCutout = rememberFluidIslandMotion()
     val topOffsetPx = with(density) { cardLayout.topOffset.roundToPx() }
     val cameraBottomPx = LocalView.current.rootWindowInsets?.displayCutout?.let { cutout ->
         cutout.boundingRectTop.takeUnless { it.isEmpty }?.bottom

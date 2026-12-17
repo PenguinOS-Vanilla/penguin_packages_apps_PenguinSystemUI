@@ -332,7 +332,7 @@ fun LockscreenExpandedMediaArt(
         LaunchedEffect(still) {
             val folding = state.nowBarFraction > 0f && state.nowBarFraction < 1f
             if (settled.value.isEmpty || !folding) settled.snapTo(still)
-            else settled.animateTo(still, spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow))
+            else settled.animateTo(still, spring(dampingRatio = 0.88f, stiffness = 620f))
         }
         val target = (if (settled.value.isEmpty) still else settled.value).translate(rise)
         val from = state.thumbnailBounds.translate(-origin + rise)

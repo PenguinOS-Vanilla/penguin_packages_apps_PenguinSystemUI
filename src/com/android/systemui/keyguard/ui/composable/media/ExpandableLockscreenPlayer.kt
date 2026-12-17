@@ -5,6 +5,7 @@
 
 package com.android.systemui.keyguard.ui.composable.media
 
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloatAsState
@@ -54,7 +55,11 @@ import com.android.systemui.penguin.NowBarStack
 import com.android.systemui.res.R
 import com.android.systemui.statusbar.notification.icon.domain.interactor.NotificationIconsInteractor
 import javax.inject.Inject
+import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.first
+import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 
@@ -68,6 +73,9 @@ private val ClockMediaGap = 12.dp
 
 // A tall clock is never scaled below this, however little room is left.
 private const val MinClockFit = 0.45f
+
+/** How quickly the clock eases to its fit, in ms (about 95% in three of these). */
+private const val ClockFitTauMs = 55f
 
 class ExpandableLockscreenPlayer
 @Inject
@@ -140,6 +148,7 @@ constructor(iconsInteractor: NotificationIconsInteractor) : LockscreenPlayer {
                 }
                 .collect { state.pillKeys = it }
         }
+        LaunchedEffect(Unit) { NowBarStack.landing.collect { state.landing = it } }
         LaunchedEffect(Unit) {
             snapshotFlow { state.nowBarEnabled && state.nowBarPillEnabled }
                 .collect { NowBarStack.updateFoldsPill(it) }
@@ -223,7 +232,7 @@ constructor(iconsInteractor: NotificationIconsInteractor) : LockscreenPlayer {
         val notifications by
             animateFloatAsState(
                 if (notificationsActive) 1f else 0f,
-                animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
+                animationSpec = spring(stiffness = 620f),
                 label = "ExpandedMediaNotifications",
             )
         // Like iOS, the expanded player sits at the bottom with the notifications collapsed into
@@ -314,16 +323,25 @@ constructor(iconsInteractor: NotificationIconsInteractor) : LockscreenPlayer {
  * card's way as it appears.
  */
 private fun Modifier.fitClockAbove(reserve: () -> Float): Modifier = composed {
-    val scale = remember { Animatable(1f) }
+    var scale by remember { mutableFloatStateOf(1f) }
     var target by remember { mutableFloatStateOf(1f) }
     LaunchedEffect(Unit) {
-        snapshotFlow { target }
-            .collect {
-                scale.animateTo(
-                    it,
-                    spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow),
-                )
+        // One frame loop eases the clock to the latest target. Restarting an animation for each
+        // new target, while the card grows, lost a frame each time: the clock moved at half the
+        // frame rate and trailed the card.
+        var last = 0L
+        while (true) {
+            if (scale == target) {
+                snapshotFlow { target }.first { it != scale }
+                last = 0L
             }
+            withFrameNanos { now ->
+                val dt = if (last == 0L) 8f else ((now - last) / 1_000_000f).coerceIn(1f, 48f)
+                last = now
+                val next = scale + (target - scale) * (1f - exp(-dt / ClockFitTauMs))
+                scale = if (abs(target - next) < 0.001f) target else next
+            }
+        }
     }
     layout { measurable, constraints ->
         val placeable = measurable.measure(constraints.copy(minHeight = 0))
@@ -331,7 +349,7 @@ private fun Modifier.fitClockAbove(reserve: () -> Float): Modifier = composed {
             if (!constraints.hasBoundedHeight || placeable.height <= 0) 1f
             else
                 ((constraints.maxHeight - reserve()) / placeable.height).coerceIn(MinClockFit, 1f)
-        val fit = scale.value
+        val fit = scale
         layout(placeable.width, (placeable.height * fit).roundToInt()) {
             placeable.placeWithLayer(0, 0) {
                 scaleX = fit

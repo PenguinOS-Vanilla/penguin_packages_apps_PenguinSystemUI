@@ -21,13 +21,11 @@ import com.android.systemui.statusbar.quickactions.popups.shared.DynamicIslandFe
 import com.android.systemui.statusbar.quickactions.popups.shared.DynamicIslandFeatureSettings.CARD_TOP_OFFSET
 import com.android.systemui.statusbar.quickactions.popups.shared.DynamicIslandFeatureSettings.CARD_TOP_OFFSET_MAX
 import com.android.systemui.statusbar.quickactions.popups.shared.DynamicIslandFeatureSettings.CARD_TOP_OFFSET_MIN
-import com.android.systemui.statusbar.quickactions.popups.shared.DynamicIslandFeatureSettings.COVER_CUTOUT
 import com.android.systemui.statusbar.quickactions.popups.shared.DynamicIslandFeatureSettings.observeDynamicIslandInt
 import com.android.systemui.statusbar.quickactions.popups.shared.DynamicIslandFeatureSettings.readDynamicIslandInt
 
 /** Where opened island cards sit and how much room they leave, from the island settings. */
 data class IslandCardLayout(
-    val coverCutout: Boolean = false,
     val topOffset: Dp = 0.dp,
     val sideMargin: Dp = CARD_SIDE_MARGIN_DEFAULT.dp,
     val padding: Dp = 0.dp,
@@ -38,12 +36,10 @@ val LocalIslandCardPadding = compositionLocalOf { 0.dp }
 
 @Composable
 fun rememberIslandCardLayout(): IslandCardLayout {
-    val cover by rememberIslandInt(COVER_CUTOUT, 0)
     val top by rememberIslandInt(CARD_TOP_OFFSET, 0)
     val side by rememberIslandInt(CARD_SIDE_MARGIN, CARD_SIDE_MARGIN_DEFAULT)
     val padding by rememberIslandInt(CARD_PADDING, 0)
     return IslandCardLayout(
-        coverCutout = cover != 0,
         topOffset = top.coerceIn(CARD_TOP_OFFSET_MIN, CARD_TOP_OFFSET_MAX).dp,
         sideMargin = side.coerceIn(0, CARD_SIDE_MARGIN_MAX).dp,
         padding = padding.coerceIn(0, CARD_PADDING_MAX).dp,

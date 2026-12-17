@@ -83,6 +83,9 @@ object LockscreenMediaExpansion {
     /** Whether the lock screen has notifications for the now bar. */
     var hasNotifications by mutableStateOf(false)
 
+    /** How far the lock screen cards have flown into the bar, 0 to 1, while they fly. */
+    var landing by mutableStateOf(0f)
+
     /** Set while the now bar shows a notification that came in on the ambient display. */
     var peeking by mutableStateOf(false)
 
@@ -190,6 +193,7 @@ object LockscreenMediaExpansion {
     val nowBarShown: Boolean
         get() =
             holdsPill ||
+                (nowBarEnabled && nowBarPillEnabled && landing > LANDING_SHOWS) ||
                 dozingMedia ||
                 (nowBarEnabled && dozing && peeking) ||
                 (replacesAodIcons && dozing && hasNotifications)
@@ -231,7 +235,13 @@ object LockscreenMediaExpansion {
      * a drop landing in water.
      */
     val nowBarCatch: Float
-        get() = if (card == null) 0f else sin(PI.toFloat() * nowBarFraction)
+        get() =
+            maxOf(
+                if (card == null) 0f
+                else sin(PI.toFloat() * ((nowBarFraction - 0.45f) / 0.5f).coerceIn(0f, 1f)),
+                // The cards landing push into the bar a little, and it springs back.
+                0.6f * sin(PI.toFloat() * ((landing - 0.55f) / 0.45f).coerceIn(0f, 1f)),
+            )
 
     /** Once folded halfway, the now bar decides about the artwork. */
     val target: Boolean
@@ -369,10 +379,10 @@ object LockscreenMediaExpansion {
     private const val NOW_BAR_ART = "ls_now_bar_art"
     private const val NOW_BAR_PILL = "ls_now_bar_notifications"
 
-    /** ColorOS folds the cards into the pill in about a third of a second, then shows the pill. */
-    internal val NowBarSpec = tween<Float>(durationMillis = 550, easing = FastOutSlowInEasing)
+    /** ColorOS sinks cards into its capsule on a spring with a little bounce (0.45 s response). */
+    internal val NowBarSpec = spring<Float>(dampingRatio = 0.9f, stiffness = 380f)
 
-    internal val Spec = spring<Float>(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
+    internal val Spec = spring<Float>(dampingRatio = 0.88f, stiffness = 620f)
 }
 
 internal fun lerp(start: Float, stop: Float, fraction: Float) = start + (stop - start) * fraction
@@ -419,3 +429,6 @@ internal fun Modifier.collapsible(fraction: () -> Float): Modifier =
             alpha = f
             clip = f < 1f
         }
+
+/** The bar shows once the cards are this far on their way into it. */
+private const val LANDING_SHOWS = 0.3f

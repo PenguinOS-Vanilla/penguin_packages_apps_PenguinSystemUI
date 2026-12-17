@@ -244,9 +244,11 @@ private fun MediaCardBody(
     val f = if (inShade) 0f else LockscreenMediaExpansion.fraction
     val glass = liquidGlassEnabled()
     val cos = rememberCosFeature(CosFeature.LockscreenMedia)
-    val blurAlpha: () -> Float = remember(inShade) {
+    // In the shade the glass fades with the panel.
+    val shadeAlpha = LocalGlassBlurAlpha.current
+    val blurAlpha: () -> Float = remember(inShade, shadeAlpha) {
         if (inShade) {
-            { 1f }
+            shadeAlpha
         } else {
             {
                 val state = LockscreenMediaExpansion

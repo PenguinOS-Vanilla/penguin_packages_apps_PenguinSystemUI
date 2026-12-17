@@ -9,6 +9,7 @@ import android.graphics.drawable.Icon
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -191,9 +192,11 @@ fun LockscreenNowBar(loaded: List<NowBarNotification>?, modifier: Modifier = Mod
         modifier
             .graphicsLayer {
                 val f = state.nowBarReveal
+                // The bar opens out of what lands in it, overshooting a little like ColorOS.
+                val grow = BarGrow.transform(f)
                 alpha = f
-                scaleX = 0.9f + 0.1f * f
-                scaleY = 0.9f + 0.1f * f
+                scaleX = 0.7f + 0.3f * grow
+                scaleY = 0.8f + 0.2f * grow
             }
             .widthIn(max = PillMaxWidth)
             .fillMaxWidth()
@@ -201,6 +204,10 @@ fun LockscreenNowBar(loaded: List<NowBarNotification>?, modifier: Modifier = Mod
             .onGloballyPositioned {
                 val bounds = it.boundsInWindow()
                 state.nowBarBounds = bounds
+                if (!bounds.isEmpty) {
+                    NowBarStack.barCenterX = bounds.center.x
+                    NowBarStack.barCenterY = bounds.center.y
+                }
                 if (!bounds.isEmpty) {
                     NowBarAnchor.update(bounds.center, it.size.width, it.findRootCoordinates().size)
                 }
@@ -283,6 +290,8 @@ fun LockscreenNowBar(loaded: List<NowBarNotification>?, modifier: Modifier = Mod
         }
     }
 }
+
+private val BarGrow = CubicBezierEasing(0.34f, 1.4f, 0.64f, 1f)
 
 private const val WaveStartDelayMs = 300L
 private const val WaveDurationMs = 1400
