@@ -107,7 +107,6 @@ import com.android.systemui.qs.composefragment.rememberCosMediaColor
 import com.android.systemui.qs.shared.style.GlassBackdrop
 import com.android.systemui.qs.shared.style.LiquidGlassSurface
 import com.android.systemui.qs.shared.style.LiquidGlassTune
-import com.android.systemui.qs.shared.style.LocalGlassBlurAlpha
 import com.android.systemui.qs.shared.style.glassBackdropRegion
 import com.android.systemui.qs.shared.style.glassBlurRegion
 import com.android.systemui.qs.shared.style.liquidGlassCosStyle
@@ -272,21 +271,15 @@ private fun MediaCardBody(
                 lg.shadeCardBlurRadius(context),
             )
         }
-    // In the shade the glass fades with the panel.
-    val shadeAlpha = LocalGlassBlurAlpha.current
-    val blurAlpha: () -> Float = remember(inShade, shadeAlpha) {
-        if (inShade) {
-            shadeAlpha
-        } else {
-            {
-                val state = LockscreenMediaExpansion
-                // The window blur is not part of the card's layer: it fades with the fold itself.
-                val folding = (1f - state.nowBarFraction * 2f).coerceAtLeast(0f)
-                if (state.fraction > 0f || !state.mediaVisible) 0f
-                else min(state.lockscreenAlpha, state.cardAlpha) * folding * state.overlayBlurAlpha *
-                    // The clock region, and the card in it, fades as the expanded list covers it.
-                    (1f - LockscreenStack.clockCover)
-            }
+    val blurAlpha: () -> Float = remember {
+        {
+            val state = LockscreenMediaExpansion
+            // The window blur is not part of the card's layer: it fades with the fold itself.
+            val folding = (1f - state.nowBarFraction * 2f).coerceAtLeast(0f)
+            if (state.fraction > 0f || !state.mediaVisible) 0f
+            else min(state.lockscreenAlpha, state.cardAlpha) * folding * state.overlayBlurAlpha *
+                // The clock region, and the card in it, fades as the expanded list covers it.
+                (1f - LockscreenStack.clockCover)
         }
     }
     Expandable(
