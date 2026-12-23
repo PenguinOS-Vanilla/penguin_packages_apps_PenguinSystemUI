@@ -131,22 +131,22 @@ class SystemEventPopupChipsViewModel @AssistedInject constructor(
                 if (enabled) chargingDetails() else flowOf(emptyList())
             }
 
-        var previousHeadsUp: Int? = null
         fun updateHeadsUp(suppress: Boolean) {
             val resolver = context.contentResolver
             val key = Settings.Global.HEADS_UP_NOTIFICATIONS_ENABLED
+            val saved = Settings.Global.getString(resolver, SAVED_HEADS_UP)
             if (suppress) {
-                if (previousHeadsUp == null) {
-                    previousHeadsUp = Settings.Global.getInt(resolver, key, 1)
+                if (saved == null) {
+                    Settings.Global.putInt(
+                        resolver, SAVED_HEADS_UP, Settings.Global.getInt(resolver, key, 1),
+                    )
                 }
                 Settings.Global.putInt(resolver, key, 0)
-            } else {
-                previousHeadsUp?.let { previous ->
-                    if (Settings.Global.getInt(resolver, key, 1) == 0) {
-                        Settings.Global.putInt(resolver, key, previous)
-                    }
+            } else if (saved != null) {
+                if (Settings.Global.getInt(resolver, key, 1) == 0) {
+                    Settings.Global.putInt(resolver, key, saved.toIntOrNull() ?: 1)
                 }
-                previousHeadsUp = null
+                Settings.Global.putString(resolver, SAVED_HEADS_UP, null)
             }
         }
 
@@ -299,5 +299,9 @@ class SystemEventPopupChipsViewModel @AssistedInject constructor(
     @AssistedFactory
     interface Factory {
         fun create(): SystemEventPopupChipsViewModel
+    }
+
+    private companion object {
+        const val SAVED_HEADS_UP = "penguin_island_saved_heads_up"
     }
 }
