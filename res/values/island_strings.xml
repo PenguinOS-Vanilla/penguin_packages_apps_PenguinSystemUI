@@ -17,4 +17,7 @@
     <string name="dynamic_island_screen_record_countdown">Starts in %1$ss</string>
     <string name="dynamic_island_screen_record_short">REC</string>
     <string name="dynamic_island_stopwatch_title">Stopwatch</string>
+    <string name="lens_camera">Camera</string>
+    <string name="lens_mic">Mic</string>
+    <string name="lens_alert_now">now</string>
 </resources>

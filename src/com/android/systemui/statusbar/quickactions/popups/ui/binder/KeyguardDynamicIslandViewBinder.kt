@@ -17,6 +17,7 @@
 package com.android.systemui.statusbar.quickactions.popups.ui.binder
 
 import android.widget.RelativeLayout
+import androidx.core.graphics.luminance
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -68,6 +69,7 @@ constructor(
                             mediaHierarchyManager.isMediaControlPopupShowing = false
                         }
                     }
+                    val darkChange by view.darkChangeFlow().collectAsState()
                     PlatformTheme {
                         StatusBarDynamicIslandContainer(
                             chips = viewModel.lockscreenPopupChips,
@@ -76,6 +78,8 @@ constructor(
                             },
                             hasHiddenChips = viewModel.hasHiddenChips,
                             onRestoreHiddenChips = viewModel::restoreHiddenChips,
+                            lensPrivacy = viewModel.lensPrivacy,
+                            onLight = darkChange.tint.luminance < 0.5f,
                         )
                     }
                 }

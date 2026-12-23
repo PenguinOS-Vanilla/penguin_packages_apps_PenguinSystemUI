@@ -34,6 +34,10 @@ import androidx.compose.runtime.snapshotFlow
 import com.android.systemui.dagger.qualifiers.Application
 import com.android.systemui.lifecycle.ExclusiveActivatable
 import com.android.systemui.settings.UserTracker
+import com.android.systemui.statusbar.quickactions.lens.LensPrivacy
+import com.android.systemui.statusbar.quickactions.lens.LensPrivacySource
+import com.android.systemui.statusbar.quickactions.lens.LensSettings
+import com.android.systemui.statusbar.quickactions.liveactivity.shared.model.LiveActivityTime
 import com.android.systemui.shade.domain.interactor.ShadeInteractor
 import com.android.systemui.statusbar.quickactions.alarm.ui.viewmodel.AlarmPopupChipViewModel
 import com.android.systemui.statusbar.quickactions.flashlight.ui.viewmodel.FlashlightPopupChipViewModel
@@ -76,6 +80,7 @@ constructor(
     private val keyguardTransitionInteractor: KeyguardTransitionInteractor,
     private val shadeInteractor: ShadeInteractor,
     private val userTracker: UserTracker,
+    private val lensPrivacySource: LensPrivacySource,
     systemEventChipsFactory: SystemEventPopupChipsViewModel.Factory,
     mediaControlChipFactory: MediaControlChipViewModel.Factory,
     screenRecordChipFactory: ScreenRecordPopupChipViewModel.Factory,
@@ -99,10 +104,12 @@ constructor(
         mutableStateOf(
             context.contentResolver.readDynamicIslandFeatureEnabled(LOCKSCREEN, defaultValue = false)
         )
+    private var isLens by mutableStateOf(LensSettings.isLens(context))
     private val dynamicIslandObserver =
         object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean) {
                 isDynamicIslandEnabled = readDynamicIslandEnabled()
+                isLens = LensSettings.isLens(context)
                 isLockscreenEnabled =
                     context.contentResolver.readDynamicIslandFeatureEnabled(
                         LOCKSCREEN,
@@ -262,6 +269,27 @@ constructor(
     val lockscreenPopupChips: List<PopupChipModel.Shown>
         get() = if (isOnLockscreen) visiblePopupChips else emptyList()
 
+    /** Notifications the lens drips out as heads-ups instead of keeping them in the island. */
+    val lensAlerts: List<PopupChipModel.Shown> by derivedStateOf {
+        if (
+            !isLens ||
+                !isDynamicIslandEnabled ||
+                isOnLockscreen ||
+                isShadeVisible ||
+                !isReadyForAutoPopup
+        ) {
+            emptyList()
+        } else {
+            systemEventChips.chips.filter { it.isLensAlert() }
+        }
+    }
+
+    /** What the lens ring warns about; the shade has its own privacy chip. */
+    val lensPrivacy: LensPrivacy
+        get() =
+            if (isLens && isDynamicIslandEnabled && !isShadeVisible) lensPrivacySource.current
+            else LensPrivacy.None
+
     /** The chips the island would show, swiped-away ones included. */
     private val activePopupChips: List<PopupChipModel.Shown> by derivedStateOf {
         if (!isDynamicIslandEnabled || (isOnLockscreen && !isLockscreenEnabled) || isShadeVisible) {
@@ -291,9 +319,11 @@ constructor(
             }
 
         val openApp = if (isOnLockscreen) null else foregroundPackage
-        (systemEventChips.chips + candidateChips.filterIsInstance<PopupChipModel.Shown>() +
-                liveChips())
+        val live = liveChips()
+        val countsDown = live.any { it.isCountdown() }
+        (systemEventChips.chips + candidateChips.filterIsInstance<PopupChipModel.Shown>() + live)
             .filter { it.ownerPackage == null || it.ownerPackage != openApp }
+            .filterNot { isLens && (it.isLensAlert() || countsDown && it.isTimer()) }
     }
 
     private fun PopupChipModel.Shown.isHidden(): Boolean =
@@ -339,6 +369,14 @@ constructor(
                 dynamicIslandObserver,
                 UserHandle.USER_ALL,
             )
+            for (key in listOf(LensSettings.STYLE, LensSettings.ENGINE)) {
+                context.contentResolver.registerContentObserver(
+                    Settings.System.getUriFor(key),
+                    false,
+                    dynamicIslandObserver,
+                    UserHandle.USER_ALL,
+                )
+            }
             userTracker.addCallback(userChangedCallback, context.mainExecutor)
             dynamicIslandObserver.onChange(false)
             TaskStackChangeListeners.getInstance().registerTaskStackListener(taskStackListener)
@@ -402,6 +440,7 @@ constructor(
                     }
                     val requests = chips.filter { chip ->
                         chip.autoPopupRequest != null &&
+                            !(isLens && chip.isLensAlert()) &&
                             consumedRequests[chip.chipId] != chip.autoPopupRequest
                     }
                     requests.forEach { consumedRequests[it.chipId] = it.autoPopupRequest!! }
@@ -496,6 +535,18 @@ constructor(
 
 /** How long a call that is not ringing keeps its card open when it first shows in the island. */
 private const val CALL_AUTO_EXPAND_MS = 5_000L
+
+private fun PopupChipModel.Shown.isLensAlert(): Boolean =
+    (popupContent as? PopupContentModel.SystemEvent)?.let {
+        it.kind == SystemEventKind.Notification && it.progress == null && !it.indeterminate
+    } == true
+
+private fun PopupChipModel.Shown.isTimer(): Boolean =
+    (popupContent as? PopupContentModel.SystemEvent)?.kind == SystemEventKind.Timer
+
+private fun PopupChipModel.Shown.isCountdown(): Boolean =
+    ((popupContent as? PopupContentModel.LiveActivity)?.model?.time as? LiveActivityTime.Chronometer)
+        ?.isCountDown == true
 
 private fun PopupChipModel.Shown.isCall(): Boolean =
     (popupContent as? PopupContentModel.SystemEvent)?.kind == SystemEventKind.Call

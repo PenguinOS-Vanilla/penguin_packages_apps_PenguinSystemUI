@@ -866,7 +866,7 @@ fun rememberDynamicIslandCutoutSpec(): DynamicIslandCutoutSpec {
     }
 }
 
-private fun DisplayCutout.topBoundingRectOrNull(): android.graphics.Rect? {
+internal fun DisplayCutout.topBoundingRectOrNull(): android.graphics.Rect? {
     val top = getBoundingRectTop().takeUnless { it.isEmpty } ?: return null
     val path = cutoutPath ?: return top
     val bounds = android.graphics.RectF()

@@ -112,6 +112,14 @@ constructor(
             overlap.collapse(bounds)
         }
 
+        // The clock is tinted for what is behind the status bar, so the lens follows it.
+        val onLight = mutableStateOf(false)
+        val clock = statusBar.findViewById<View>(R.id.clock) as? TextView
+        clock?.viewTreeObserver?.addOnPreDrawListener {
+            onLight.value = Color.luminance(clock.currentTextColor) < 0.5f
+            true
+        }
+
         val centeredArea = statusBar.requireViewById<ViewGroup>(R.id.centered_area)
         val composeView =
             ComposeView(context).apply {
@@ -168,6 +176,8 @@ constructor(
                                     onCardShownChanged = { shown ->
                                         cardCover.setCovered(shown && overlap.enabled)
                                     },
+                                    lensPrivacy = islandViewModel.lensPrivacy,
+                                    onLight = onLight.value,
                                 )
                             }
                         }

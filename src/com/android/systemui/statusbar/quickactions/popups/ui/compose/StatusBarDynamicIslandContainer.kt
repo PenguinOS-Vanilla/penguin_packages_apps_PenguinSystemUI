@@ -70,6 +70,9 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.android.systemui.penguin.CosFeature
 import com.android.systemui.penguin.rememberCosFeature
+import com.android.systemui.statusbar.quickactions.lens.LensPrivacy
+import com.android.systemui.statusbar.quickactions.lens.LensRing
+import com.android.systemui.statusbar.quickactions.lens.LensSettings
 import com.android.systemui.statusbar.quickactions.popups.shared.DynamicIslandFeatureSettings
 import com.android.systemui.statusbar.quickactions.popups.ui.model.PopupChipId
 import com.android.systemui.statusbar.quickactions.popups.ui.model.PopupChipModel
@@ -97,6 +100,8 @@ fun StatusBarDynamicIslandContainer(
     hasHiddenChips: Boolean = false,
     onRestoreHiddenChips: () -> Unit = {},
     onCardShownChanged: (Boolean) -> Unit = {},
+    lensPrivacy: LensPrivacy = LensPrivacy.None,
+    onLight: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val cutoutSpec = rememberDynamicIslandCutoutSpec()
@@ -126,6 +131,7 @@ fun StatusBarDynamicIslandContainer(
         )
     val cos = rememberCosFeature(CosFeature.Island)
     val fluid = rememberFluidIslandMotion()
+    val lens = rememberIslandInt(LensSettings.STYLE, 0).value == LensSettings.STYLE_LENS
     var selectedChipId by remember { mutableStateOf<PopupChipId?>(null) }
     var popupAnchorChip by remember { mutableStateOf<PopupChipModel.Shown?>(null) }
     var popupVisible by remember { mutableStateOf(false) }
@@ -142,7 +148,7 @@ fun StatusBarDynamicIslandContainer(
     // As on iOS, the player moves into the round bubble once another task is running, and the
     // island pages through the other tasks.
     val pinnedMedia =
-        if (chips.size >= COMPANION_MIN_TASKS) {
+        if (!lens && chips.size >= COMPANION_MIN_TASKS) {
             chips.firstOrNull { it.chipId == PopupChipId.MediaControl }
         } else {
             null
@@ -238,7 +244,7 @@ fun StatusBarDynamicIslandContainer(
         }
     }
 
-    val showCompanion = chips.size >= COMPANION_MIN_TASKS
+    val showCompanion = !lens && chips.size >= COMPANION_MIN_TASKS
     LaunchedEffect(showCompanion) {
         if (!showCompanion && openedFromBubble && popupAnchorChip != null) {
             openedFromBubble = false
@@ -283,6 +289,7 @@ fun StatusBarDynamicIslandContainer(
                     }
                 )
                 .onGloballyPositioned { coordinates ->
+                    if (lens) return@onGloballyPositioned
                     val b = coordinates.boundsInWindow()
                     onIslandBoundsChanged(
                         if (chips.isEmpty()) {
@@ -299,7 +306,46 @@ fun StatusBarDynamicIslandContainer(
         if (chips.isEmpty() && hasHiddenChips) {
             SwipeToRestoreArea(onRestoreHiddenChips)
         }
-        if (cos) {
+        if (lens) {
+            val slopPx = with(LocalDensity.current) { 30.dp.toPx() }
+            var dragged by remember { mutableFloatStateOf(0f) }
+            LensRing(
+                chip = selectedChip,
+                privacy = lensPrivacy,
+                hidden = popupVisible,
+                onLight = onLight,
+                gestures =
+                    if (selectedChip == null) Modifier
+                    else
+                        Modifier.pointerInput(pagedChips.size, selectedChip.chipId) {
+                                detectHorizontalDragGestures(
+                                    onDragStart = { dragged = 0f },
+                                    onDragEnd = {
+                                        when {
+                                            chips.size <= 1 && abs(dragged) >= slopPx ->
+                                                selectedChip.hide()
+                                            dragged <= -slopPx -> selectRelative(1)
+                                            dragged >= slopPx -> selectRelative(-1)
+                                        }
+                                    },
+                                    onHorizontalDrag = { change, amount ->
+                                        dragged += amount
+                                        change.consume()
+                                    },
+                                )
+                            }
+                            .swipeUpToHide(selectedChip.chipId, slopPx) { selectedChip.hide() },
+                onTap = { selectedChip?.showPopup?.invoke() },
+                onLensBounds = { mainChipBounds = it },
+                onVisibleBounds = {
+                    onIslandBoundsChanged(
+                        android.graphics.Rect(
+                            it.left.toInt(), it.top.toInt(), it.right.toInt(), it.bottom.toInt(),
+                        )
+                    )
+                },
+            )
+        } else if (cos) {
             val leaving = remember { arrayOfNulls<PopupChipModel.Shown>(1) }
             var present by remember { mutableStateOf(false) }
             if (selectedChip != null) {
