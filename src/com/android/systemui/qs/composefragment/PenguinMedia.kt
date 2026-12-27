@@ -94,11 +94,13 @@ import com.android.systemui.media.remedia.ui.viewmodel.MediaCardViewModel
 import com.android.systemui.media.remedia.ui.viewmodel.MediaNavigationViewModel
 import com.android.systemui.media.remedia.ui.viewmodel.MediaSecondaryActionViewModel
 import com.android.systemui.media.remedia.ui.viewmodel.MediaViewModel
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -128,11 +130,14 @@ import com.penguin.systemui.media.PenguinMediaOutput
 import com.android.systemui.res.R
 import com.android.systemui.media.remedia.ui.viewmodel.MediaDeviceChipViewModel
 import com.android.systemui.qs.shared.style.glassPress
+import com.android.systemui.qs.shared.style.panelPress
 import com.android.systemui.qs.shared.style.isStockQsStyle
 import com.android.systemui.qs.shared.style.liquidGlassOn
 import com.android.systemui.qs.shared.style.glassRim
+import com.android.systemui.statusbar.quickactions.popups.ui.compose.rememberAudioBands
 import kotlin.math.PI
 import kotlin.math.sin
+import kotlinx.coroutines.launch
 
 private val ArtworkCorner = 28.dp
 private val LogoSize = 44.dp
@@ -636,15 +641,20 @@ private fun LandscapeExpandedMediaPlayer(
 }
 
 @Composable
+private fun Modifier.mediaPress(shape: Shape): Modifier =
+    if (LocalMediaCardInteractive.current) panelPress(shape) else this
+
+@Composable
 private fun OutputButton(card: MediaCardViewModel) {
     val action = card.outputSwitcherChipButton as? MediaSecondaryActionViewModel.Action ?: return
     Box(
         Modifier.size(ControlSize + 4.dp)
+            .mediaPress(CircleShape)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f)),
         contentAlignment = Alignment.Center,
     ) {
-        MediaControl(action, ControlSize)
+        MediaControl(action, ControlSize, ownPress = false)
     }
 }
 
@@ -677,7 +687,29 @@ private fun mediaWavePhase(animated: Boolean, durationMillis: Int, label: String
 @Composable
 private fun Waveform(card: MediaCardViewModel) {
     val playing = card.playPauseAction?.state == MediaSessionState.Playing
-    val phase by mediaWavePhase(playing, 1100, "Waveform")
+    val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
+    val bands =
+        rememberAudioBands(
+            enabled = playing && lifecycleState.isAtLeast(Lifecycle.State.STARTED),
+            bands = 6,
+        )
+    val levels = remember { List(6) { Animatable(0.2f) } }
+    LaunchedEffect(Unit) {
+        snapshotFlow { bands.value }
+            .collect { live ->
+                if (live == null) return@collect
+                levels.forEachIndexed { i, level ->
+                    launch {
+                        level.animateTo(
+                            0.2f + 0.8f * live[i],
+                            spring(dampingRatio = 0.8f, stiffness = 700f),
+                        )
+                    }
+                }
+            }
+    }
+    // The sine sway only stands in while no audio levels come in.
+    val phase by mediaWavePhase(playing && bands.value == null, 1100, "Waveform")
     val color = MaterialTheme.colorScheme.onSurfaceVariant
     Canvas(Modifier.size(width = 30.dp, height = 20.dp)) {
         val bars = 6
@@ -685,8 +717,11 @@ private fun Waveform(card: MediaCardViewModel) {
         val stroke = gap * 0.45f
         for (i in 0 until bars) {
             val level =
-                if (playing) 0.35f + 0.65f * ((sin(phase * (1f + i * 0.37f) + i * 1.3f) + 1f) / 2f)
-                else 0.2f
+                when {
+                    !playing -> 0.2f
+                    bands.value != null -> levels[i].value
+                    else -> 0.35f + 0.65f * ((sin(phase * (1f + i * 0.37f) + i * 1.3f) + 1f) / 2f)
+                }
             val h = size.height * level
             val x = gap * i + gap / 2
             drawLine(
@@ -756,6 +791,7 @@ private fun Transport(
                 if (filledPlay) {
                     Box(
                         Modifier.size(playSize)
+                            .mediaPress(CircleShape)
                             .clip(CircleShape)
                             .background(MaterialTheme.colorScheme.onSurface),
                         contentAlignment = Alignment.Center,
@@ -765,6 +801,7 @@ private fun Transport(
                             playSize,
                             MaterialTheme.colorScheme.surface,
                             playPauseIcon(play.state),
+                            ownPress = false,
                         )
                     }
                 } else {
@@ -1125,6 +1162,8 @@ private fun MediaControl(
     size: Dp = ControlSize,
     tint: Color? = null,
     iconRes: Int? = null,
+    // False inside a disc that takes the press itself.
+    ownPress: Boolean = true,
 ) {
     val model = action as? MediaSecondaryActionViewModel.Action ?: return
     val iconRes =
@@ -1146,6 +1185,10 @@ private fun MediaControl(
     Box(
         modifier =
             Modifier.size(size)
+                .then(
+                    if (ownPress && model.onClick != null) Modifier.mediaPress(CircleShape)
+                    else Modifier
+                )
                 .clip(CircleShape)
                 .then(
                     model.onClick
@@ -1319,7 +1362,7 @@ private fun OutputChip(chip: MediaDeviceChipViewModel, background: Color, foregr
             rememberExpandableController(color = background, shape = RoundedCornerShape(50)),
         useModifierBasedImplementation = false,
         defaultMinSize = false,
-        modifier = Modifier.padding(start = 8.dp),
+        modifier = Modifier.padding(start = 8.dp).mediaPress(RoundedCornerShape(50)),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -1609,6 +1652,7 @@ private fun NotPlayingOutputButton() {
     val label = stringResource(PenguinR.string.penguin_media_audio_output)
     Box(
         Modifier.size(ControlSize + 4.dp)
+            .mediaPress(CircleShape)
             .clip(CircleShape)
             .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
             .thenIf(interactive) {
@@ -1636,7 +1680,8 @@ private fun NotPlayingOutputPill() {
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier =
-            Modifier.clip(RoundedCornerShape(50))
+            Modifier.mediaPress(RoundedCornerShape(50))
+                .clip(RoundedCornerShape(50))
                 .background(foreground.copy(alpha = 0.12f))
                 .thenIf(interactive) {
                     Modifier.clickable(role = Role.Button) {

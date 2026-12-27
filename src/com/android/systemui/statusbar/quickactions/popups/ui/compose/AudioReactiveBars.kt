@@ -17,9 +17,6 @@
 package com.android.systemui.statusbar.quickactions.popups.ui.compose
 
 import android.graphics.drawable.Drawable
-import android.media.audiofx.Visualizer
-import android.os.Handler
-import android.os.Looper
 import android.os.SystemClock
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationVector1D
@@ -30,7 +27,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -49,9 +45,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.palette.graphics.Palette
-import kotlin.math.abs
-import kotlin.math.sqrt
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
@@ -66,8 +59,8 @@ private const val IDLE_STEP_MS = 600L
 private val PausedRestLevels = floatArrayOf(0.20f, 0.35f, 0.35f, 0.20f)
 
 private val BeatSpring = spring<Float>(
-    dampingRatio = 0.50f,
-    stiffness = 280f,
+    dampingRatio = 0.80f,
+    stiffness = 700f,
 )
 
 private val SettleSpring = spring<Float>(
@@ -135,77 +128,19 @@ fun AudioReactiveBars(
         List(BAR_COUNT) { i -> Animatable(PausedRestLevels[i]) }
     }
 
-    val mainHandler = remember { Handler(Looper.getMainLooper()) }
-
     var lastCaptureUptimeMs by remember { mutableStateOf(0L) }
     var reactiveActive by remember { mutableStateOf(false) }
 
-    DisposableEffect(isPlaying) {
-        if (!isPlaying) {
-            PausedRestLevels.forEachIndexed { i, v -> rawLevels[i] = v }
-            onDispose {}
-        } else {
-            var visualizer: Visualizer? = null
-            val listener = object : Visualizer.OnDataCaptureListener {
-                override fun onWaveFormDataCapture(
-                    visualizer: Visualizer?,
-                    waveform: ByteArray?,
-                    samplingRate: Int,
-                ) {
-                    val safe = waveform ?: return
-                    if (safe.isEmpty()) return
-
-                    val half = safe.size / 2
-                    val windowSize = half / (BAR_COUNT / 2)
-                    val leftBands = FloatArray(BAR_COUNT / 2) { idx ->
-                        val s = idx * windowSize
-                        val e = if (idx == BAR_COUNT / 2 - 1) half else s + windowSize
-                        safe.windowEnergy(s, e)
-                    }
-                    val mirrored = floatArrayOf(
-                        leftBands[0],
-                        leftBands[1],
-                        leftBands[1],
-                        leftBands[0],
-                    )
-
-                    mainHandler.post {
-                        lastCaptureUptimeMs = SystemClock.uptimeMillis()
-                        for (i in mirrored.indices) {
-                            rawLevels[i] = (rawLevels[i] * 0.55f + mirrored[i] * 0.45f)
-                                .coerceIn(0.08f, 1f)
-                        }
-                    }
+    val bands = rememberAudioBands(enabled = isPlaying, bands = BAR_COUNT)
+    LaunchedEffect(Unit) {
+        snapshotFlow { bands.value }
+            .collect { live ->
+                if (live == null) return@collect
+                lastCaptureUptimeMs = SystemClock.uptimeMillis()
+                for (i in live.indices) {
+                    rawLevels[i] = live[i].coerceIn(0.08f, 1f)
                 }
-
-                override fun onFftDataCapture(
-                    visualizer: Visualizer?,
-                    fft: ByteArray?,
-                    samplingRate: Int,
-                ) = Unit
             }
-
-            runCatching {
-                visualizer = Visualizer(0).apply {
-                    val captureSizes = Visualizer.getCaptureSizeRange()
-                    captureSize = captureSizes[1].coerceAtMost(256)
-                    setDataCaptureListener(
-                        listener,
-                        Visualizer.getMaxCaptureRate() / 2,
-                        /* waveform = */ true,
-                        /* fft = */ false,
-                    )
-                    enabled = true
-                }
-            }.onFailure {
-                PausedRestLevels.forEachIndexed { i, v -> rawLevels[i] = v }
-            }
-
-            onDispose {
-                runCatching { visualizer?.enabled = false }
-                runCatching { visualizer?.release() }
-            }
-        }
     }
 
     LaunchedEffect(Unit) {
@@ -213,11 +148,10 @@ fun AudioReactiveBars(
             .distinctUntilChanged()
             .collect { (targets, playing) ->
                 val spec = if (playing && reactiveActive) BeatSpring else SettleSpring
-                coroutineScope {
-                    targets.forEachIndexed { index, target ->
-                        launch {
-                            animatedLevels[index].animateTo(target, animationSpec = spec)
-                        }
+                // Not awaited: a new capture retargets the bars before they settle.
+                targets.forEachIndexed { index, target ->
+                    launch {
+                        animatedLevels[index].animateTo(target, animationSpec = spec)
                     }
                 }
             }
@@ -292,19 +226,4 @@ fun AudioReactiveBars(
             )
         }
     }
-}
-
-private fun ByteArray.windowEnergy(start: Int, end: Int): Float {
-    if (start >= end || start < 0 || end > size) return 0.12f
-    var sum = 0f
-    var count = 0
-    for (i in start until end) {
-        val unsigned = this[i].toInt() and 0xFF
-        val amplitude = unsigned - 128
-        val n = abs(amplitude) / 128f
-        sum += n * n
-        count++
-    }
-    if (count == 0) return 0.12f
-    return sqrt(sqrt(sum / count)).coerceIn(0.08f, 1f)
 }

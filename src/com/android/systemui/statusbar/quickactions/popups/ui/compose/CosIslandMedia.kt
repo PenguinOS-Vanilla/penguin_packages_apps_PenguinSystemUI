@@ -150,10 +150,12 @@ internal fun CosVoicePrint(
     playing: Boolean,
     size: Dp,
     colors: Pair<Color, Color> = Color.White to Color(0xFFD9D9D9),
+    reactive: Boolean = true,
 ) {
     val minimum = 2.67f / 20f
     var heights by remember { mutableStateOf(FloatArray(6) { minimum }) }
     val velocities = remember { FloatArray(6) }
+    val bands = rememberAudioBands(enabled = playing && reactive, bands = 6)
     LaunchedEffect(playing) {
         val targets = FloatArray(6) { minimum }
         val countdowns = FloatArray(6) { Random.nextFloat() / 3f }
@@ -165,7 +167,10 @@ internal fun CosVoicePrint(
             previousFrame = frame
             val next = heights.copyOf()
             for (i in next.indices) {
-                if (playing) {
+                val live = bands.value
+                if (playing && live != null) {
+                    targets[i] = minimum + (1f - minimum) * live[i]
+                } else if (playing) {
                     countdowns[i] -= elapsed
                     if (countdowns[i] <= 0f) {
                         targets[i] = minimum + (1f - minimum) * Random.nextFloat().pow(bias[i])
@@ -173,10 +178,13 @@ internal fun CosVoicePrint(
                     }
                 }
                 val target = if (playing) targets[i] else minimum
+                val follow = playing && live != null
+                val stiffness = if (follow) 700f else 180f
+                val damping = if (follow) 42f else 24f
                 /** Substeps keep the spring stable at both low and high display refresh rates. */
                 repeat(4) {
                     val step = elapsed / 4f
-                    velocities[i] += (180f * (target - next[i]) - 24f * velocities[i]) * step
+                    velocities[i] += (stiffness * (target - next[i]) - damping * velocities[i]) * step
                     next[i] = (next[i] + velocities[i] * step).coerceIn(minimum, 1f)
                 }
                 if (!playing && abs(next[i] - minimum) < 0.001f && abs(velocities[i]) < 0.01f) {
