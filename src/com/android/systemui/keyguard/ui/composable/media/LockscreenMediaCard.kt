@@ -16,6 +16,7 @@
 
 package com.android.systemui.keyguard.ui.composable.media
 
+import android.content.res.Configuration
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -264,10 +265,19 @@ private fun MediaCardBody(
     val shadeCard =
         remember(context, glass, uiMode, tuneGeneration, cosShade, notifLook) {
             val lg = com.android.systemui.qs.shared.style.LiquidGlass
+            // The card's text and buttons are always white.
+            val dark =
+                context.createConfigurationContext(
+                    Configuration(context.resources.configuration).apply {
+                        this.uiMode =
+                            (this.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or
+                                Configuration.UI_MODE_NIGHT_YES
+                    }
+                )
             Triple(
-                Color(lg.shadeCardFill(context)),
-                lg.shadeCardMaterial(context),
-                lg.shadeCardBlurRadius(context),
+                Color(lg.shadeCardFill(dark)),
+                lg.shadeCardMaterial(dark),
+                lg.shadeCardBlurRadius(dark),
             )
         }
     val blurAlpha: () -> Float = remember {
