@@ -392,7 +392,9 @@ private fun MediaCardBody(
                     .semantics { contentDescription = card.contentDescription }
                     .padding(CardPadding),
         ) {
-            Header(card, f, style, inShade)
+            // The album art style shows the artwork behind the card, except where that is off.
+            val showThumbnail = style != LockscreenMediaStyle.ALBUM_ART || inShade || lens
+            Header(card, f, style, showThumbnail, inShade)
             Spacer(Modifier.height(lerp(16f, 12f, f).dp))
             SeekBar(card)
             Spacer(Modifier.height(10.dp))
@@ -407,10 +409,9 @@ private fun Header(
     card: MediaCardViewModel,
     f: Float,
     style: LockscreenMediaStyle,
+    showThumbnail: Boolean,
     inShade: Boolean,
 ) {
-    // The album art style shows the artwork behind the whole card instead of a thumbnail.
-    val showThumbnail = style != LockscreenMediaStyle.ALBUM_ART
     val artAtEnd = style == LockscreenMediaStyle.ONE_UI
     Row(verticalAlignment = Alignment.CenterVertically) {
         val thumbnail = if (showThumbnail) lerp(ThumbnailSize.value, 0f, f).dp else 0.dp
