@@ -183,7 +183,9 @@ public class WallpaperDepthUtils implements DepthSubject {
             @Override
             public void draw(Canvas canvas) {
                 final Rect card = mMediaCardBounds;
-                if (card == null && mClockBounds.isEmpty()
+                // With no clock the subject would just cover the other lock screen items.
+                if (mClockBounds.isEmpty()) return;
+                if (card == null
                         && GlassBackdrop.INSTANCE.getRegions().isEmpty()) {
                     super.draw(canvas);
                     return;
@@ -211,7 +213,9 @@ public class WallpaperDepthUtils implements DepthSubject {
                             card.right - mLoc[0], card.bottom - mLoc[1]);
                 }
                 final int holes = saveForGlassHoles(this, canvas);
+                final int dimSave = dimLikeWallpaper(this, canvas, holes);
                 super.draw(canvas);
+                applyWallpaperDim(canvas, dimSave);
                 cutGlassHoles(canvas, holes);
                 canvas.restore();
             }
@@ -221,6 +225,7 @@ public class WallpaperDepthUtils implements DepthSubject {
                 super.onAttachedToWindow();
                 registerTunable();
                 updateWallpaperZoomListener();
+                getViewTreeObserver().addOnPreDrawListener(mDimWatcher);
             }
 
             @Override
@@ -251,6 +256,7 @@ public class WallpaperDepthUtils implements DepthSubject {
             @Override
             protected void onDetachedFromWindow() {
                 super.onDetachedFromWindow();
+                getViewTreeObserver().removeOnPreDrawListener(mDimWatcher);
                 if (mLockScreenBackground.getParent() instanceof ViewGroup parent) {
                     parent.removeView(mLockScreenBackground);
                 }
@@ -299,8 +305,72 @@ public class WallpaperDepthUtils implements DepthSubject {
             mGlassMatrix.mapRect(hole);
             mGlassHoleCorners[mGlassHoleCount++] = mGlassMatrix.mapRadius(region.getCorner());
         }
-        if (mGlassHoleCount == 0) return -1;
+        if (mGlassHoleCount == 0) return mGlassHoleSave = -1;
+        return mGlassHoleSave =
+                canvas.saveLayer(0f, 0f, view.getWidth(), view.getHeight(), null);
+    }
+
+    private int mGlassHoleSave = -1;
+    private static final float MAX_SUBJECT_DIM = 0.5f;
+    private int mDimColor;
+    private final Paint mDimPaint = newDimPaint();
+
+    private static Paint newDimPaint() {
+        final Paint paint = new Paint();
+        paint.setXfermode(new android.graphics.PorterDuffXfermode(
+                android.graphics.PorterDuff.Mode.SRC_ATOP));
+        return paint;
+    }
+
+    /**
+     * The lock screen scrim dims the wallpaper behind the subject; the subject is drawn above it.
+     * Drawn only over the clock, an undimmed subject showed as a lighter box, so it takes the
+     * same dim.
+     *
+     * @return the save count for {@link #applyWallpaperDim}, or -1 when there is no dim
+     */
+    /** The lock screen scrim's dim over the wallpaper now, or 0 without one. */
+    private static int scrimDim(View view) {
+        final int sceneDim = com.android.systemui.penguin.DepthSubject.Companion.getWallpaperDim();
+        if (sceneDim != 0) return sceneDim;
+        final View scrim = view.getRootView().findViewById(com.android.systemui.res.R.id.scrim_behind);
+        if (!(scrim instanceof com.android.systemui.scrim.ScrimView behind)
+                || behind.getVisibility() != View.VISIBLE) {
+            return 0;
+        }
+        final float alpha = behind.getViewAlpha() * behind.getAlpha();
+        final int tint = behind.getTint();
+        // The keyguard dims by about 0.2; a higher value means this scrim is not over the
+        // wallpaper now.
+        if (alpha <= 0f || alpha > MAX_SUBJECT_DIM) return 0;
+        return android.graphics.Color.argb(Math.round(255 * Math.min(1f, alpha)),
+                android.graphics.Color.red(tint), android.graphics.Color.green(tint),
+                android.graphics.Color.blue(tint));
+    }
+
+    // The subject is not redrawn when only the scrim changes.
+    private final android.view.ViewTreeObserver.OnPreDrawListener mDimWatcher = () -> {
+        final View subject = WallpaperDepthUtils.this.mLockScreenSubject;
+        if (subject != null && subject.getVisibility() == View.VISIBLE
+                && scrimDim(subject) != mDimColor) {
+            subject.invalidate();
+        }
+        return true;
+    };
+
+    private int dimLikeWallpaper(View view, Canvas canvas, int holes) {
+        mDimColor = scrimDim(view);
+        if (mDimColor == 0) return -1;
+        // The glass hole layer already isolates the subject.
+        if (holes >= 0) return holes;
         return canvas.saveLayer(0f, 0f, view.getWidth(), view.getHeight(), null);
+    }
+
+    private void applyWallpaperDim(Canvas canvas, int save) {
+        if (save < 0 || mDimColor == 0) return;
+        mDimPaint.setColor(mDimColor);
+        canvas.drawPaint(mDimPaint);
+        if (save != mGlassHoleSave) canvas.restoreToCount(save);
     }
 
     private void cutGlassHoles(Canvas canvas, int save) {

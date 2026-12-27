@@ -32,11 +32,8 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.composed
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
@@ -49,19 +46,17 @@ import androidx.compose.ui.zIndex
 import com.android.systemui.media.remedia.ui.compose.MediaUiBehavior
 import com.android.systemui.media.remedia.ui.viewmodel.MediaViewModel
 import com.android.systemui.notifications.ui.composable.LocalLockscreenStackTopListener
+import com.android.systemui.penguin.LockscreenClockFace
 import com.android.systemui.penguin.LockscreenPlayer
 import com.android.systemui.penguin.LockscreenStack
 import com.android.systemui.penguin.NowBarStack
+import com.android.systemui.penguin.fitClockAbove
 import com.android.systemui.res.R
+import com.android.systemui.statusbar.notification.domain.interactor.ActiveNotificationsInteractor
 import com.android.systemui.statusbar.notification.icon.domain.interactor.NotificationIconsInteractor
 import javax.inject.Inject
-import kotlin.math.abs
-import kotlin.math.exp
 import kotlin.math.roundToInt
-import kotlinx.coroutines.flow.first
-import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.map
 
 private val PillMargin = 16.dp
 
@@ -71,26 +66,26 @@ private val StackBottomGap = 16.dp
 // Space kept between the clock and the media card under it.
 private val ClockMediaGap = 12.dp
 
-// A tall clock is never scaled below this, however little room is left.
-private const val MinClockFit = 0.45f
-
-/** How quickly the clock eases to its fit, in ms (about 95% in three of these). */
-private const val ClockFitTauMs = 55f
-
 class ExpandableLockscreenPlayer
 @Inject
-constructor(iconsInteractor: NotificationIconsInteractor) : LockscreenPlayer {
+constructor(
+    iconsInteractor: NotificationIconsInteractor,
+    activeNotifications: ActiveNotificationsInteractor,
+    private val clockFace: LockscreenClockFace,
+) : LockscreenPlayer {
 
     private val nowBarNotifications =
-        iconsInteractor
-            .filteredNotifSet(showDismissed = false, showRepliedMessages = false)
-            .map { icons ->
+        combine(
+                iconsInteractor.filteredNotifSet(showDismissed = false, showRepliedMessages = false),
+                activeNotifications.allRepresentativeNotifications,
+            ) { icons, active ->
                 icons.map { icon ->
                     // Pipeline keys are "user|package|id|tag|uid".
                     NowBarNotification(
                         key = icon.notifKey,
                         packageName = icon.notifKey.split('|').getOrElse(1) { icon.notifKey },
                         icon = icon.shelfIcon ?: icon.statusBarIcon,
+                        live = active[icon.notifKey]?.let(::nowBarLive),
                     )
                 }
             }
@@ -100,6 +95,9 @@ constructor(iconsInteractor: NotificationIconsInteractor) : LockscreenPlayer {
 
     override val expansion: Float
         get() = LockscreenMediaExpansion.fraction
+
+    override val artCover: Float
+        get() = LockscreenMediaExpansion.artCover
 
     override val nowBarFraction: Float
         get() = LockscreenMediaExpansion.nowBarFraction
@@ -151,7 +149,10 @@ constructor(iconsInteractor: NotificationIconsInteractor) : LockscreenPlayer {
         LaunchedEffect(Unit) { NowBarStack.landing.collect { state.landing = it } }
         LaunchedEffect(Unit) {
             snapshotFlow { state.nowBarEnabled && state.nowBarPillEnabled }
-                .collect { NowBarStack.updateFoldsPill(it) }
+                .collect {
+                    NowBarStack.updateFoldsPill(it)
+                    NowBarStack.holdsRest = it
+                }
         }
         DisposableEffect(Unit) { onDispose { NowBarStack.updateFoldsPill(false) } }
         LockscreenNowBar(notifications, modifier)
@@ -167,8 +168,9 @@ constructor(iconsInteractor: NotificationIconsInteractor) : LockscreenPlayer {
         LockscreenMediaExpansion.ObserveSettings()
     }
 
-    override fun setMediaVisible(visible: Boolean) {
+    override fun setMediaVisible(visible: Boolean, present: Boolean) {
         LockscreenMediaExpansion.mediaVisible = visible
+        LockscreenMediaExpansion.mediaPresent = present
     }
 
     @Composable
@@ -219,6 +221,7 @@ constructor(iconsInteractor: NotificationIconsInteractor) : LockscreenPlayer {
     @Composable
     override fun ColumnScope.SmallClockColumn(
         notificationsActive: Boolean,
+        customClock: Boolean,
         clock: @Composable () -> Unit,
         media: @Composable ColumnScope.() -> Unit,
         notifications: @Composable (Modifier) -> Unit,
@@ -257,13 +260,18 @@ constructor(iconsInteractor: NotificationIconsInteractor) : LockscreenPlayer {
                 ClockMediaGap.toPx() +
                     if (notificationsActive) pillSlot else StackBottomGap.toPx()
             }
+        // The fluid clock is drawn over the lock screen and stays above the artwork itself.
+        val keepsClock = clockFace.isEnabled
         Box(
-            Modifier.collapsible { 1f - LockscreenMediaExpansion.fraction.within(0f, 0.6f) }
-                .fitClockAbove { mediaHeight + clockReserve }
+            Modifier.collapsible {
+                    if (keepsClock) 1f
+                    else 1f - LockscreenMediaExpansion.fraction.within(0f, 0.6f)
+                }
+                .fitClockAbove(unbounded = customClock) { mediaHeight + clockReserve }
         ) {
             clock()
         }
-        if (expansion > 0f) {
+        if (expansion > 0f && !keepsClock) {
             LockscreenExpandedClock(
                 Modifier.collapsible { LockscreenMediaExpansion.fraction.within(0.3f, 1f) }
                     .then(collapseOnTap)
@@ -313,49 +321,6 @@ constructor(iconsInteractor: NotificationIconsInteractor) : LockscreenPlayer {
                     .onSizeChanged { notificationsHeight = it.height.toFloat() }
                     .onGloballyPositioned { slotTop = it.positionInWindow().y }
             )
-        }
-    }
-}
-
-/**
- * Scales the clock down, from its top centre, so that it and [reserve] pixels under it fit the
- * height the column has left. The scale springs to its new value, so the clock eases out of the
- * card's way as it appears.
- */
-private fun Modifier.fitClockAbove(reserve: () -> Float): Modifier = composed {
-    var scale by remember { mutableFloatStateOf(1f) }
-    var target by remember { mutableFloatStateOf(1f) }
-    LaunchedEffect(Unit) {
-        // One frame loop eases the clock to the latest target. Restarting an animation for each
-        // new target, while the card grows, lost a frame each time: the clock moved at half the
-        // frame rate and trailed the card.
-        var last = 0L
-        while (true) {
-            if (scale == target) {
-                snapshotFlow { target }.first { it != scale }
-                last = 0L
-            }
-            withFrameNanos { now ->
-                val dt = if (last == 0L) 8f else ((now - last) / 1_000_000f).coerceIn(1f, 48f)
-                last = now
-                val next = scale + (target - scale) * (1f - exp(-dt / ClockFitTauMs))
-                scale = if (abs(target - next) < 0.001f) target else next
-            }
-        }
-    }
-    layout { measurable, constraints ->
-        val placeable = measurable.measure(constraints.copy(minHeight = 0))
-        target =
-            if (!constraints.hasBoundedHeight || placeable.height <= 0) 1f
-            else
-                ((constraints.maxHeight - reserve()) / placeable.height).coerceIn(MinClockFit, 1f)
-        val fit = scale
-        layout(placeable.width, (placeable.height * fit).roundToInt()) {
-            placeable.placeWithLayer(0, 0) {
-                scaleX = fit
-                scaleY = fit
-                transformOrigin = TransformOrigin(0.5f, 0f)
-            }
         }
     }
 }

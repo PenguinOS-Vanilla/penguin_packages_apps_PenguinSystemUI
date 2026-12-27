@@ -7,10 +7,14 @@ package com.android.systemui.keyguard.ui.composable.media
 
 import android.graphics.drawable.Icon
 import android.os.SystemClock
+import android.text.format.DateUtils
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -46,6 +50,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon as M3Icon
@@ -56,8 +61,11 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
@@ -77,12 +85,15 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.boundsInParent
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -93,7 +104,14 @@ import com.android.compose.ui.graphics.painter.rememberDrawablePainter
 import com.android.systemui.media.remedia.ui.viewmodel.MediaCardViewModel
 import com.android.systemui.penguin.LockscreenStack
 import com.android.systemui.penguin.NowBarStack
+import com.android.systemui.qs.shared.style.LiquidGlass
+import com.android.systemui.qs.shared.style.LiquidGlassTune
+import com.android.systemui.qs.shared.style.clearGlassOverArt
 import com.android.systemui.res.R
+import com.android.systemui.statusbar.notification.promoted.shared.model.PromotedNotificationContentModel
+import com.android.systemui.statusbar.notification.shared.ActiveNotificationModel
+import com.android.systemui.statusbar.notification.shared.CallType
+import java.text.NumberFormat
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -108,14 +126,48 @@ private const val MAX_APP_ICONS = 4
 private const val PEEK_MS = 3000L
 private const val SETTLE_MS = 2000L
 private val Secondary = Color.White.copy(alpha = 0.6f)
+private val FrostedBlur = 40.dp
 private val PillShade = Color.Black.copy(alpha = 0.25f)
 private val PillRim = Color.White.copy(alpha = 0.12f)
 
 private const val PAGE_MEDIA = 0
-private const val PAGE_NOTIFICATIONS = 1
+private const val PAGE_LIVE = 1
+private const val PAGE_NOTIFICATIONS = 2
+
+private val DotSize = 3.dp
 
 /** One lock screen notification as the now bar shows it: its app and that app's icon. */
-data class NowBarNotification(val key: String, val packageName: String, val icon: Icon?)
+data class NowBarNotification(
+    val key: String,
+    val packageName: String,
+    val icon: Icon?,
+    val live: NowBarLive? = null,
+)
+
+sealed interface NowBarLive {
+    /** Counts up from, or down to, [elapsedRealtime]. */
+    data class Timer(val elapsedRealtime: Long, val countDown: Boolean) : NowBarLive
+
+    data class Label(val text: String) : NowBarLive
+}
+
+/** Read from the public version of the notification: the bar shows on the locked screen. */
+internal fun nowBarLive(notification: ActiveNotificationModel): NowBarLive? {
+    if (notification.callType == CallType.Ongoing && notification.whenTime > 0L) {
+        val started = notification.whenTime - System.currentTimeMillis()
+        return NowBarLive.Timer(started + SystemClock.elapsedRealtime(), countDown = false)
+    }
+    if (!notification.isOngoingEvent) return null
+    val content = notification.promotedContent?.publicVersion ?: return null
+    (content.time as? PromotedNotificationContentModel.When.Chronometer)?.let {
+        return NowBarLive.Timer(it.elapsedRealtimeMillis, it.isCountDown)
+    }
+    content.shortCriticalText?.takeIf { it.isNotBlank() }?.let { return NowBarLive.Label(it) }
+    val progress = content.oldProgress?.takeIf { !it.isIndeterminate && it.max > 0 } ?: return null
+    return NowBarLive.Label(
+        NumberFormat.getPercentInstance().format(progress.progress.toDouble() / progress.max)
+    )
+}
 
 /**
  * The COS-style now bar: the player and notifications folded into one pill. Without the player it
@@ -144,17 +196,24 @@ fun LockscreenNowBar(loaded: List<NowBarNotification>?, modifier: Modifier = Mod
     var known by remember { mutableStateOf<Set<String>?>(null) }
     val shownAt = remember { SystemClock.uptimeMillis() }
     var peeks by remember { mutableIntStateOf(0) }
+    var peekPage by remember { mutableIntStateOf(PAGE_NOTIFICATIONS) }
     LaunchedEffect(loaded) {
         state.hasNotifications = !loaded.isNullOrEmpty()
         val keys = loaded?.map { it.key }?.toSet() ?: return@LaunchedEffect
         val previous = known
         known = keys
         val settled = SystemClock.uptimeMillis() - shownAt > SETTLE_MS
-        if (settled && previous != null && (keys - previous).isNotEmpty()) peeks++
+        if (settled && previous != null) {
+            val arrived = loaded.filter { it.key !in previous }
+            if (arrived.isNotEmpty()) {
+                peekPage = if (arrived.last().live != null) PAGE_LIVE else PAGE_NOTIFICATIONS
+                peeks++
+            }
+        }
     }
     LaunchedEffect(peeks) {
         if (peeks == 0) return@LaunchedEffect
-        page = PAGE_NOTIFICATIONS
+        page = peekPage
         state.peeking = true
         try {
             delay(PEEK_MS)
@@ -171,22 +230,36 @@ fun LockscreenNowBar(loaded: List<NowBarNotification>?, modifier: Modifier = Mod
     if (!(folded && hasMedia) && !showing) return
     // Unfolded, the pill's own notifications; the whole list once the player folds or one comes in.
     val pillKeys = state.pillKeys
-    val notifications =
+    val held =
         loaded.orEmpty().let { all ->
             if (hasMedia || state.peeking || state.dozing || pillKeys.isEmpty()) all
             else all.filter { it.key in pillKeys }
         }
-    val hasNotifications = notifications.isNotEmpty()
-    val shownPage =
-        when {
-            !hasMedia -> PAGE_NOTIFICATIONS
-            hasNotifications -> page
-            else -> PAGE_MEDIA
-        }
+    val live = held.lastOrNull { it.live != null }
+    val notifications = held.filter { it.key != live?.key }
+    val pages = buildList {
+        if (hasMedia) add(PAGE_MEDIA)
+        if (live != null) add(PAGE_LIVE)
+        if (notifications.isNotEmpty()) add(PAGE_NOTIFICATIONS)
+    }
+    val shownPage = if (page in pages) page else pages.firstOrNull() ?: PAGE_NOTIFICATIONS
+    val latestPages by rememberUpdatedState(pages)
+    val latestShown by rememberUpdatedState(shownPage)
     // Without the player, the pill opens the notifications like the lock screen pill did.
     val open = { if (hasMedia) state.restore() else LockscreenStack.expand() }
+    val latestOpen by rememberUpdatedState(open)
     // A swipe pages sideways; the player folding in or out comes down into the bar or leaves up.
-    val swiped = remember { booleanArrayOf(false) }
+    val swiped = remember { intArrayOf(0) }
+    val density = LocalDensity.current
+    val fullWidth = with(density) { PillMaxWidth.toPx() }
+    val pageWidths = remember { mutableStateMapOf<Int, Int>() }
+    val barWidth by
+        animateFloatAsState(
+            if (shownPage == PAGE_MEDIA) fullWidth
+            else pageWidths[shownPage]?.toFloat() ?: fullWidth,
+            BarWidthSpec,
+            label = "NowBarWidth",
+        )
 
     Box(
         modifier
@@ -218,8 +291,14 @@ fun LockscreenNowBar(loaded: List<NowBarNotification>?, modifier: Modifier = Mod
                 scaleX = 1f + 0.06f * give
                 scaleY = 1f - 0.08f * give
             }
+            .layout { measurable, constraints ->
+                val max = constraints.maxWidth
+                val width = barWidth.roundToInt().coerceIn(minOf(constraints.maxHeight, max), max)
+                val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+                layout(max, placeable.height) { placeable.place((max - width) / 2, 0) }
+            }
             .clip(CircleShape)
-            .pointerInput(hasNotifications, hasMedia) {
+            .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     var total = Offset.Zero
@@ -233,10 +312,12 @@ fun LockscreenNowBar(loaded: List<NowBarNotification>?, modifier: Modifier = Mod
                         change.consume()
                     }
                     when {
-                        abs(total.y) > abs(total.x) -> if (total.y < 0f) open()
-                        hasMedia && hasNotifications -> {
-                            swiped[0] = true
-                            page = if (page == PAGE_MEDIA) PAGE_NOTIFICATIONS else PAGE_MEDIA
+                        abs(total.y) > abs(total.x) -> if (total.y < 0f) latestOpen()
+                        latestPages.size > 1 -> {
+                            val step = if (total.x < 0f) 1 else -1
+                            val at = latestPages.indexOf(latestShown)
+                            swiped[0] = step
+                            page = latestPages[(at + step).mod(latestPages.size)]
                         }
                     }
                 }
@@ -252,6 +333,12 @@ fun LockscreenNowBar(loaded: List<NowBarNotification>?, modifier: Modifier = Mod
         // Frosted: the artwork behind is already blurred; the wallpaper gets a blur of its own.
         // The window blur sees the wallpaper, not the artwork drawn over it, so it fades out as
         // the artwork comes in instead of filling the bar with the hidden wallpaper.
+        val context = LocalContext.current
+        LiquidGlass.notifLookGeneration(context).value
+        LiquidGlassTune.generation.value
+        val clearFrost = LiquidGlass.clearGlassFrost(context)
+        val clear = clearFrost >= 0f
+        val overArt by remember { derivedStateOf { state.artCover > 0f } }
         WallpaperBlur(
             alpha = {
                 state.nowBarReveal * state.lockscreenAlpha * state.overlayBlurAlpha *
@@ -259,19 +346,38 @@ fun LockscreenNowBar(loaded: List<NowBarNotification>?, modifier: Modifier = Mod
             },
             corner = PillHeight / 2,
             modifier = Modifier.matchParentSize(),
+            radius =
+                if (clear) {
+                    with(LocalDensity.current) {
+                        LiquidGlassTune.f("cos_blur", 62.0f).toInt().coerceAtLeast(1).toDp()
+                    }
+                } else {
+                    FrostedBlur
+                },
+            keepScrim = overArt,
         )
         Box(
             Modifier.matchParentSize()
-                .background(PillShade, CircleShape)
-                .border(1.dp, PillRim, CircleShape)
+                .then(
+                    if (clear) {
+                        Modifier.background(
+                                Color(LiquidGlass.clearGlassSurface(clearFrost)),
+                                CircleShape,
+                            )
+                            .clearGlassOverArt { state.artCover }
+                    } else {
+                        Modifier.background(PillShade, CircleShape)
+                            .border(1.dp, PillRim, CircleShape)
+                    }
+                )
         )
         AnimatedContent(
             modifier = Modifier.padding(horizontal = 8.dp),
             targetState = shownPage,
             transitionSpec = {
-                val forward = targetState > initialState
-                if (swiped[0]) {
-                    swiped[0] = false
+                if (swiped[0] != 0) {
+                    val forward = swiped[0] > 0
+                    swiped[0] = 0
                     (slideInHorizontally { if (forward) it / 2 else -it / 2 } + fadeIn()) togetherWith
                         (slideOutHorizontally { if (forward) -it / 2 else it / 2 } + fadeOut())
                 } else if (targetState == PAGE_MEDIA) {
@@ -281,15 +387,36 @@ fun LockscreenNowBar(loaded: List<NowBarNotification>?, modifier: Modifier = Mod
                 } else {
                     (slideInVertically { it / 2 } + scaleIn(initialScale = 0.85f) + fadeIn()) togetherWith
                         (slideOutVertically { -it } + scaleOut(targetScale = 0.7f) + fadeOut())
-                }
+                } using SizeTransform(clip = false)
             },
+            contentAlignment = Alignment.Center,
             label = "NowBarPage",
         ) { shown ->
-            if (shown == PAGE_MEDIA && card != null) MediaPage(card)
-            else NotificationsPage(notifications)
+            val compact =
+                Modifier.wrapContentWidth(unbounded = true)
+                    .onSizeChanged { pageWidths[shown] = it.width + with(density) { 16.dp.roundToPx() } }
+                    .padding(horizontal = 10.dp)
+            when {
+                shown == PAGE_MEDIA && card != null -> MediaPage(card)
+                shown == PAGE_LIVE -> live?.let { LivePage(it, compact) }
+                else -> NotificationsPage(notifications, compact)
+            }
+        }
+        if (pages.size > 1) {
+            Row(
+                Modifier.align(Alignment.BottomCenter).padding(bottom = DotSize),
+                horizontalArrangement = Arrangement.spacedBy(DotSize),
+            ) {
+                pages.forEach {
+                    val color = if (it == shownPage) Color.White else Color.White.copy(alpha = 0.35f)
+                    Box(Modifier.size(DotSize).background(color, CircleShape))
+                }
+            }
         }
     }
 }
+
+private val BarWidthSpec = spring<Float>(dampingRatio = 0.72f, stiffness = 380f)
 
 private val BarGrow = CubicBezierEasing(0.34f, 1.4f, 0.64f, 1f)
 
@@ -495,11 +622,61 @@ private fun MediaPage(card: MediaCardViewModel) {
 }
 
 @Composable
-private fun NotificationsPage(notifications: List<NowBarNotification>) {
+private fun LivePage(notification: NowBarNotification, modifier: Modifier) {
+    val context = LocalContext.current
+    val drawable = remember(notification.icon) { notification.icon?.loadDrawable(context) }
+    Row(
+        modifier,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (drawable != null) {
+            Image(
+                painter = rememberDrawablePainter(drawable),
+                contentDescription = null,
+                colorFilter = ColorFilter.tint(Color.White),
+                modifier = Modifier.size(AppIconSize),
+            )
+        }
+        Text(
+            text =
+                when (val live = notification.live) {
+                    is NowBarLive.Timer -> timerText(live)
+                    is NowBarLive.Label -> live.text
+                    null -> ""
+                },
+            color = Color.White,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.SemiBold,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun timerText(timer: NowBarLive.Timer): String {
+    val seconds by
+        produceState(timer.seconds(), timer) {
+            while (true) {
+                value = timer.seconds()
+                delay(1000L - SystemClock.elapsedRealtime().minus(timer.elapsedRealtime).mod(1000L))
+            }
+        }
+    return DateUtils.formatElapsedTime(seconds)
+}
+
+private fun NowBarLive.Timer.seconds(): Long {
+    val passed = SystemClock.elapsedRealtime() - elapsedRealtime
+    return ((if (countDown) -passed else passed) / 1000L).coerceAtLeast(0L)
+}
+
+@Composable
+private fun NotificationsPage(notifications: List<NowBarNotification>, modifier: Modifier) {
     val context = LocalContext.current
     val apps = notifications.distinctBy { it.packageName }.take(MAX_APP_ICONS)
     Row(
-        Modifier.fillMaxWidth(),
+        modifier,
         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
         verticalAlignment = Alignment.CenterVertically,
     ) {

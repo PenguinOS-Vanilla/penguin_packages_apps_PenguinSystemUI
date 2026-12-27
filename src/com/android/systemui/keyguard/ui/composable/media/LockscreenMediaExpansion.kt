@@ -114,6 +114,9 @@ object LockscreenMediaExpansion {
 
     var mediaVisible by mutableStateOf(false)
 
+    /** There is media for the card, even while the ambient display hides it. */
+    var mediaPresent by mutableStateOf(false)
+
     var notificationsShowing by mutableStateOf(false)
 
     var artwork by mutableStateOf<Icon?>(null)
@@ -155,9 +158,9 @@ object LockscreenMediaExpansion {
     val fraction: Float
         get() = progress.value.coerceIn(0f, 1f)
 
-    /** Window blurs fade with these themselves under an overlay or the bouncer. */
+    /** On the ambient display window blurs would show the app behind the black. */
     val overlayBlurAlpha: Float
-        get() = (1f - overlayCover) * (1f - LockscreenStack.bouncerCover)
+        get() = if (dozing) 0f else (1f - overlayCover) * (1f - LockscreenStack.bouncerCover)
 
     val nowBarFraction: Float
         get() = nowBarProgress.value.coerceIn(0f, 1f)
@@ -210,7 +213,8 @@ object LockscreenMediaExpansion {
         get() = supported || cardShown
 
     val nowBarTarget: Boolean
-        get() = nowBarEnabled && minimized && canExpand && mediaVisible && artwork != null
+        // Stays folded on the ambient display: unfolding there flashes the card on every wake.
+        get() = nowBarEnabled && minimized && canExpand && mediaPresent && artwork != null
 
     val expandedTarget: Boolean
         get() = enabled && expanded && canExpand && mediaVisible && artwork != null
@@ -228,7 +232,7 @@ object LockscreenMediaExpansion {
 
     /** How far the large artwork covers the wallpaper, expanded or folded into the now bar. */
     val artCover: Float
-        get() = maxOf(fraction, if (nowBarShowsArt) foldReveal * artFade.value else 0f)
+        get() = maxOf(fraction, if (nowBarShowsArt) foldReveal else 0f) * artFade.value
 
     /**
      * Peaks halfway through a fold, when the card reaches the now bar, which gives under it like

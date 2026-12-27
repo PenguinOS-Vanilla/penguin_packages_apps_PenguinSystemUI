@@ -17,6 +17,8 @@
 package com.android.systemui.keyguard.ui.composable.media
 
 import android.content.Context
+import android.graphics.PorterDuff
+import android.graphics.PorterDuffXfermode
 import android.view.View
 import android.view.ViewTreeObserver
 import androidx.compose.runtime.Composable
@@ -39,6 +41,7 @@ internal fun WallpaperBlur(
     corner: Dp,
     modifier: Modifier = Modifier,
     radius: Dp = 40.dp,
+    keepScrim: Boolean = false,
 ) {
     val density = LocalDensity.current
     val cornerPx = with(density) { corner.toPx() }
@@ -47,7 +50,7 @@ internal fun WallpaperBlur(
     val latestAlpha by rememberUpdatedState(alpha)
     AndroidView(
         factory = { context -> BlurHost(context) { latestAlpha() }.also { host[0] = it } },
-        update = { it.configure(cornerPx, radiusPx) },
+        update = { it.configure(cornerPx, radiusPx, keepScrim) },
         modifier = modifier,
     )
     // The alpha is applied before every frame; this only asks for a frame when nothing else does.
@@ -59,12 +62,20 @@ private class BlurHost(context: Context, private val alpha: () -> Float) :
     private var blur: BackgroundBlurDrawable? = null
     private var cornerPx = 0f
     private var radiusPx = 0
+    private var keepScrim = false
 
-    fun configure(corner: Float, radius: Int) {
+    fun configure(corner: Float, radius: Int, keepScrim: Boolean) {
         cornerPx = corner
         radiusPx = radius
+        this.keepScrim = keepScrim
         blur?.setCornerRadius(corner)
         blur?.setBlurRadius(radius)
+        blur?.let(::applyBlend)
+    }
+
+    /** The drawable paints with SRC, which would cut the lock screen scrim out of the card. */
+    private fun applyBlend(blur: BackgroundBlurDrawable) {
+        blur.setXfermode(if (keepScrim) null else PorterDuffXfermode(PorterDuff.Mode.SRC))
     }
 
     /** Read the card's alpha on the frame being drawn. */
@@ -77,6 +88,9 @@ private class BlurHost(context: Context, private val alpha: () -> Float) :
         val blur = blur ?: return
         val value = (255 * alpha().coerceIn(0f, 1f)).roundToInt()
         if (blur.alpha != value) blur.alpha = value
+        // Laid out while transparent, the drawable has an empty outline until its bounds are set
+        // again.
+        if (value > 0) blur.setBounds(0, 0, width, height)
     }
 
     override fun onAttachedToWindow() {
@@ -86,6 +100,7 @@ private class BlurHost(context: Context, private val alpha: () -> Float) :
             root.createBackgroundBlurDrawable().apply {
                 setCornerRadius(cornerPx)
                 setBlurRadius(radiusPx)
+                applyBlend(this)
             }
         applyAlpha()
         background = blur

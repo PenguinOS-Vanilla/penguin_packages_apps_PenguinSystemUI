@@ -47,6 +47,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -107,6 +108,8 @@ import com.android.systemui.qs.shared.style.GlassBackdrop
 import com.android.systemui.qs.shared.style.LiquidGlassSurface
 import com.android.systemui.qs.shared.style.LocalGlassBlurAlpha
 import com.android.systemui.qs.shared.style.glassBackdropRegion
+import com.android.systemui.qs.shared.style.glassBlurRegion
+import com.android.systemui.qs.shared.style.liquidGlassRim
 import com.android.systemui.qs.shared.style.glassRim
 import com.android.systemui.qs.shared.style.liquidGlassEnabled
 import com.android.systemui.res.R
@@ -198,7 +201,7 @@ fun ShadeMediaCard(
     }
 }
 
-/** The card is hidden on the ambient display; this keeps the playing media for the now bar. */
+/** Keeps the media for the now bar while the card is hidden on the ambient display. */
 @Composable
 fun LockscreenDozingMedia(viewModelFactory: MediaViewModel.Factory, behavior: MediaUiBehavior) {
     val context = LocalContext.current
@@ -209,11 +212,13 @@ fun LockscreenDozingMedia(viewModelFactory: MediaViewModel.Factory, behavior: Me
                 carouselVisibility = behavior.carouselVisibility,
             )
         }
-    val playing = viewModel.cards.firstOrNull {
-        it.playPauseAction?.state == MediaSessionState.Playing
-    }
+    val folded by remember { derivedStateOf { LockscreenMediaExpansion.nowBarFolded } }
+    val cards = viewModel.cards
+    val card =
+        cards.firstOrNull { it.playPauseAction?.state == MediaSessionState.Playing }
+            ?: cards.firstOrNull().takeIf { folded }
     SideEffect {
-        if (!LockscreenMediaExpansion.cardShown) LockscreenMediaExpansion.card = playing
+        if (!LockscreenMediaExpansion.cardShown) LockscreenMediaExpansion.card = card
     }
     DisposableEffect(Unit) {
         onDispose {
@@ -244,6 +249,27 @@ private fun MediaCardBody(
     val f = if (inShade) 0f else LockscreenMediaExpansion.fraction
     val glass = liquidGlassEnabled()
     val cos = rememberCosFeature(CosFeature.LockscreenMedia)
+    val lens = com.android.systemui.qs.shared.style.LiquidGlass
+        .lens(androidx.compose.ui.platform.LocalContext.current).value
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val uiMode = androidx.compose.ui.platform.LocalConfiguration.current.uiMode
+    val tuneGeneration = com.android.systemui.qs.shared.style.LiquidGlassTune.generation.value
+    val cosShade = rememberCosFeature(CosFeature.ShadeLook)
+    val notifLook =
+        com.android.systemui.qs.shared.style.LiquidGlass.notifLookGeneration(context).value
+    val lensFill =
+        remember(context, glass, uiMode, tuneGeneration, notifLook) {
+            Color(com.android.systemui.qs.shared.style.LiquidGlass.notificationCardFill(context))
+        }
+    val shadeCard =
+        remember(context, glass, uiMode, tuneGeneration, cosShade, notifLook) {
+            val lg = com.android.systemui.qs.shared.style.LiquidGlass
+            Triple(
+                Color(lg.shadeCardFill(context)),
+                lg.shadeCardMaterial(context),
+                lg.shadeCardBlurRadius(context),
+            )
+        }
     // In the shade the glass fades with the panel.
     val shadeAlpha = LocalGlassBlurAlpha.current
     val blurAlpha: () -> Float = remember(inShade, shadeAlpha) {
@@ -274,7 +300,7 @@ private fun MediaCardBody(
                 }
                 .clip(RoundedCornerShape(CardCorner))
                 .then(
-                    if (glass) Modifier
+                    if (glass || lens || inShade) Modifier
                     else Modifier.border(1.dp, CardBorder, RoundedCornerShape(CardCorner))
                 )
         ) {
@@ -299,6 +325,7 @@ private fun MediaCardBody(
                 alpha = blurAlpha,
                 corner = CardCorner,
                 modifier = Modifier.matchParentSize(),
+                keepScrim = lens,
             )
         }
         CompositionLocalProvider(LocalGlassBlurAlpha provides blurAlpha) {
@@ -306,16 +333,38 @@ private fun MediaCardBody(
                 Modifier.matchParentSize()
                     .background(
                         if (immersive) Color.Transparent
-                        else lerpColor(if (glass) LiquidGlassSurface else CompactGlass, SmokyGlass, f)
+                        else if (inShade) shadeCard.first
+                        else lerpColor(
+                            when {
+                                lens -> lensFill
+                                glass -> LiquidGlassSurface
+                                else -> CompactGlass
+                            },
+                            SmokyGlass,
+                            f,
+                        )
                     )
                     .then(
-                        if (immersive) Modifier
-                        else Modifier.glassRim(RoundedCornerShape(CardCorner))
+                        when {
+                            immersive -> Modifier
+                            inShade ->
+                                if (shadeCard.third <= 0) Modifier
+                                else Modifier.glassBlurRegion(
+                                        RoundedCornerShape(CardCorner),
+                                        material = shadeCard.second,
+                                        radiusPx = shadeCard.third,
+                                    )
+                                    .then(
+                                        if (shadeCard.second != 0) Modifier
+                                        else Modifier.liquidGlassRim(RoundedCornerShape(CardCorner))
+                                    )
+                            else -> Modifier.glassRim(RoundedCornerShape(CardCorner))
+                        }
                     )
                     .cosStatusGlow(card.title to card.subtitle, CardCorner)
             )
         }
-        if (style != LockscreenMediaStyle.DEFAULT && !immersive) {
+        if (style != LockscreenMediaStyle.DEFAULT && !immersive && !lens && !inShade) {
             StyleBackdrop(card, style, Modifier.matchParentSize())
         }
         Column(
