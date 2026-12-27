@@ -83,8 +83,12 @@ internal fun rememberIslandRim(chip: PopupChipModel.Shown?): IslandRim? {
     if (target == null) return null
     val animated = remember(chip?.chipId) { Animatable(target) }
     LaunchedEffect(target) {
+        val step = abs(target - animated.value)
         // Ticks run linearly into the next tick; seeks, new tracks and app updates spring.
-        if (tickMs > 0 && abs(target - animated.value) < 0.05f) {
+        if (tickMs > 0 && step < 0.005f) {
+            // Under 2 dp of the outline: animating it would redraw the island on every frame.
+            animated.snapTo(target)
+        } else if (tickMs > 0 && step < 0.05f) {
             animated.animateTo(target, tween(tickMs, easing = LinearEasing))
         } else {
             animated.animateTo(target, spring(stiffness = Spring.StiffnessLow))
