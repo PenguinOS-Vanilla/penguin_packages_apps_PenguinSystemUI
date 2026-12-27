@@ -134,6 +134,13 @@ private object OutputMixCapture {
                         /* waveform = */ true,
                         /* fft = */ false,
                     )
+                    // Called on the worker, like the captures.
+                    setServerDiedListener {
+                        runCatching { release() }
+                        if (visualizer === this) {
+                            visualizer = if (clients.isEmpty()) null else open()
+                        }
+                    }
                     enabled = true
                 }
             }
