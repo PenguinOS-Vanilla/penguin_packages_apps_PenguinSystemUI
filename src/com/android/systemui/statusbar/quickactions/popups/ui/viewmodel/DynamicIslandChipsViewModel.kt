@@ -57,6 +57,7 @@ import com.android.systemui.shared.system.TaskStackChangeListener
 import com.android.systemui.shared.system.TaskStackChangeListeners
 import dagger.assisted.AssistedFactory
 import dagger.assisted.AssistedInject
+import kotlin.math.abs
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.awaitCancellation
@@ -226,17 +227,30 @@ constructor(
 
     /** The Clock app's Live Updates while the island shows the timer from them itself. */
     private fun clockLiveKeysCoveredByTimer(): Set<String> {
-        val timerShown =
-            systemEventChips.chips.any {
-                (it.popupContent as? PopupContentModel.SystemEvent)?.kind == SystemEventKind.Timer
-            }
-        if (!timerShown) return emptySet()
+        val timer =
+            systemEventChips.chips.firstNotNullOfOrNull { chip ->
+                (chip.popupContent as? PopupContentModel.SystemEvent)?.takeIf {
+                    it.kind == SystemEventKind.Timer
+                }
+            } ?: return emptySet()
         return liveActivityChips.chips.mapNotNullTo(mutableSetOf()) {
             (it.popupContent as? PopupContentModel.LiveActivity)
                 ?.model
-                ?.takeIf { model -> model.packageName in CLOCK_PACKAGES }
+                ?.takeIf { model ->
+                    model.packageName in CLOCK_PACKAGES && !isOtherTimer(model.time, timer)
+                }
                 ?.key
         }
+    }
+
+    /** Whether [time] counts down to another end than the timer the island shows. */
+    private fun isOtherTimer(
+        time: LiveActivityTime?,
+        shown: PopupContentModel.SystemEvent,
+    ): Boolean {
+        val end = shown.timerEndElapsedRealtimeMs ?: return false
+        val live = time as? LiveActivityTime.Chronometer ?: return false
+        return live.isCountDown && abs(live.elapsedRealtimeMs - end) > SAME_TIMER_MS
     }
 
     /** What the island shows itself, so the stock status bar chips leave those out. */
@@ -571,5 +585,8 @@ private fun PopupChipModel.Shown.isCall(): Boolean =
 
 /** [com.android.systemui.islandevents.model.IslandEvent.Call] IDs: this prefix and the key. */
 private const val CALL_EVENT_PREFIX = "call_"
+
+/** The timer chip and its Live Update can read their end this far apart. */
+private const val SAME_TIMER_MS = 1_000L
 
 private val CLOCK_PACKAGES = setOf("com.google.android.deskclock", "com.android.deskclock")
