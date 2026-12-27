@@ -119,17 +119,6 @@ fun StatusBarDynamicIslandContainer(
     var islandBounds by remember { mutableStateOf(Rect.Zero) }
     val appHandleGapPx = with(LocalDensity.current) { DynamicIslandCompanionGap.toPx() }
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    val appHandleShift by
-        animateFloatAsState(
-            targetValue =
-                if (avoidAppHandles) {
-                    appHandleClearance(islandBounds, appHandleBounds, appHandleGapPx, isRtl)
-                } else {
-                    0f
-                },
-            animationSpec = tween(300, easing = FastOutSlowInEasing),
-            label = "islandAppHandleShift",
-        )
     val cos = rememberCosFeature(CosFeature.Island)
     val fluid = rememberFluidIslandMotion()
     val lens = rememberIslandInt(LensSettings.STYLE, 0).value == LensSettings.STYLE_LENS
@@ -145,6 +134,33 @@ fun StatusBarDynamicIslandContainer(
     var islandBoundsAtOpen by remember { mutableStateOf<Rect?>(null) }
     var openedFromBubble by remember { mutableStateOf(false) }
     var lastDirection by remember { mutableIntStateOf(1) }
+
+    // An open card hides the app handle, so keep the island in place until the handle is back.
+    val liveAppHandleShift =
+        if (avoidAppHandles) {
+            appHandleClearance(islandBounds, appHandleBounds, appHandleGapPx, isRtl)
+        } else {
+            0f
+        }
+    var heldAppHandleShift by remember { mutableFloatStateOf(0f) }
+    var holdAppHandleShift by remember { mutableStateOf(false) }
+    val cardAttached = popupAnchorChip != null
+    LaunchedEffect(cardAttached) {
+        if (cardAttached) {
+            holdAppHandleShift = true
+        } else {
+            delay(APP_HANDLE_RETURN_MILLIS)
+            holdAppHandleShift = false
+        }
+    }
+    val holding = cardAttached || holdAppHandleShift
+    SideEffect { if (!holding) heldAppHandleShift = liveAppHandleShift }
+    val appHandleShift by
+        animateFloatAsState(
+            targetValue = if (holding) heldAppHandleShift else liveAppHandleShift,
+            animationSpec = tween(300, easing = FastOutSlowInEasing),
+            label = "islandAppHandleShift",
+        )
 
     // As on iOS, the player moves into the round bubble once another task is running, and the
     // island pages through the other tasks.
@@ -614,6 +630,8 @@ private fun CosIslandBubble(
 }
 
 private const val TABLET_MIN_WIDTH_DP = 600
+
+private const val APP_HANDLE_RETURN_MILLIS = 500L
 
 /** Whether the island steps aside for app handles: tablets only, phones keep their layout. */
 @Composable
