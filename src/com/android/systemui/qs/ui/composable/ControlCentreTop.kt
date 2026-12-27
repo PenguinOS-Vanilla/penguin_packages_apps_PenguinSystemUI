@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import com.android.compose.animation.Expandable
 import com.android.compose.animation.rememberExpandableController
 import com.android.compose.animation.scene.ContentScope
+import com.android.systemui.penguin.LocalLunarisSwitchArc
+import com.android.systemui.penguin.lunarisSwitchRow
 import com.android.systemui.animation.Expandable
 import com.android.systemui.lifecycle.rememberViewModel
 import com.android.systemui.qs.composefragment.cosGlass
@@ -39,6 +41,7 @@ import com.android.systemui.qs.composefragment.CosHeaderHide
 import com.android.systemui.qs.panels.ui.viewmodel.toolbar.ToolbarViewModel
 import com.android.systemui.qs.shared.style.QsPanelStyle
 import com.android.systemui.qs.shared.style.glassBlurRegion
+import com.android.systemui.qs.shared.style.glassControlPress
 import com.android.systemui.qs.shared.style.glassPress
 import com.android.systemui.qs.shared.style.liquidGlassEnabled
 import com.android.systemui.qs.shared.style.liquidGlassCosStyle
@@ -86,7 +89,8 @@ fun ContentScope.ControlCentreTop(
     val leaving = LocalQsHostTransition.current?.leaving == true || own.leaving
     CosHeaderHide(leaving) { hide ->
         Column(
-            Modifier.fillMaxWidth()
+            Modifier.lunarisSwitchRow(LocalLunarisSwitchArc.current)
+                .fillMaxWidth()
                 .then(hide)
                 .padding(horizontal = PenguinGridMargin)
                 .padding(top = 12.dp, bottom = 20.dp)
@@ -128,11 +132,14 @@ private fun GlassButton(icon: ImageVector, cos: Boolean = false, onClick: (Expan
     Box(
         Modifier.size(ButtonSize)
             .then(
-                if (cos) Modifier.cosGlass(CircleShape)
-                else if (liquidGlassCosStyle()) Modifier.glassBlurRegion(CircleShape)
-                else Modifier.glassBlurRegion(CircleShape).liquidGlassRim(CircleShape)
+                if (cos) Modifier.cosGlass(CircleShape).glassPress()
+                else if (liquidGlassCosStyle())
+                    Modifier.glassControlPress(CircleShape).glassBlurRegion(CircleShape)
+                else
+                    Modifier.glassControlPress(CircleShape)
+                        .glassBlurRegion(CircleShape)
+                        .liquidGlassRim(CircleShape)
             )
-            .glassPress()
     ) {
         Expandable(
             controller =

@@ -66,6 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.dimensionResource
 import androidx.compose.ui.res.stringResource
@@ -94,6 +95,7 @@ import com.android.systemui.qs.shared.style.LiquidGlassGlyphs
 import com.android.systemui.qs.shared.style.LiquidGlassSurface
 import com.android.systemui.qs.shared.style.QsPanelStyle
 import com.android.systemui.qs.shared.style.glassPress
+import com.android.systemui.qs.shared.style.panelPress
 import com.android.systemui.qs.shared.style.glassRim
 import com.android.systemui.qs.shared.style.isStockQsStyle
 import com.android.systemui.qs.shared.style.liquidGlassActive
@@ -284,6 +286,12 @@ private fun Modifier.folderClickable(
     } else {
         this
     }
+
+@Composable
+private fun Modifier.folderPress(
+    shape: Shape,
+    otherwise: @Composable Modifier.() -> Modifier = { this },
+): Modifier = if (LocalFolderInteractive.current) panelPress(shape, otherwise) else otherwise()
 
 @Composable
 private fun Modifier.folderTileClickable(tile: TileViewModel, uiState: TileUiState): Modifier {
@@ -489,7 +497,7 @@ private fun FolderBigCard(tile: TileViewModel, fill: Boolean = false) {
                 if (fill) Modifier.fillMaxHeight()
                 else Modifier.height(if (glass) GlassCardHeight else BigCardHeight)
             )
-            .glassPress()
+            .folderPress(shape) { glassPress() }
             .clip(shape)
             .background(glassSurface())
             .glassRim(shape)
@@ -593,6 +601,7 @@ private fun FolderCircle(tile: TileViewModel, diameter: Dp) {
     Box(
         modifier =
             Modifier.size(diameter)
+                .folderPress(CircleShape)
                 .clip(CircleShape)
                 .background(folderBackground(active, tile.spec.spec))
                 .folderTileClickable(tile, uiState),
@@ -616,7 +625,8 @@ private fun FolderCircle(tile: TileViewModel, diameter: Dp) {
 private fun SmallCluster(tiles: List<TileViewModel>, dot: Dp, onClick: () -> Unit) {
     Box(
         modifier =
-            Modifier.clip(RoundedCornerShape(20.dp))
+            Modifier.folderPress(RoundedCornerShape(20.dp))
+                .clip(RoundedCornerShape(20.dp))
                 .folderClickable(onClick = onClick)
                 .padding(4.dp)
     ) {
@@ -658,7 +668,7 @@ private fun FolderRow(tile: TileViewModel) {
     Row(
         modifier =
             Modifier.fillMaxWidth()
-                .glassPress()
+                .folderPress(shape) { glassPress() }
                 .clip(shape)
                 .background(glassSurface())
                 .glassRim(shape)

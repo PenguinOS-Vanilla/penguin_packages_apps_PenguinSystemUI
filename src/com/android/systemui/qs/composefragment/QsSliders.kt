@@ -34,7 +34,9 @@ import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.annotation.VisibleForTesting
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.ScrollState
@@ -86,9 +88,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.input.pointer.pointerInput
@@ -312,6 +316,7 @@ fun VolumeLayout(
     interactive: Boolean = true,
     capsule: Boolean = false,
     onLongPress: (() -> Unit)? = null,
+    track: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val audioManager = remember(context) {
@@ -395,6 +400,11 @@ fun VolumeLayout(
     Box(modifier = commonModifier) {
         AlwaysDarkMode {
             val scope = rememberCoroutineScope()
+            val stretch = rememberSliderStretch(scope)
+            val glyph =
+                levelGlyph(
+                    LevelGlyph.Speaker.takeIf { !isMuted && currentVolume > 0 && !headphones }
+                )
             val icon =
                 painterResource(
                     id =
@@ -418,29 +428,33 @@ fun VolumeLayout(
                     modifier = Modifier,
                     housingHeight = sliderHeight,
                     interactive = interactive,
+                    stretch = stretch,
+                    glyph = glyph,
                 )
             } else if (cosVolume) {
-                CosGlassSlider(
-                    width = verticalWidth ?: 75.dp,
-                    height = sliderHeight,
-                    fraction = sliderValue,
-                    icon = painterResource(
-                        mediaVolumeIcon(
-                            muted = isMuted || currentVolume == 0,
-                            headphones = headphones,
-                            speaker = R.drawable.ic_volume_media,
-                        )
-                    ),
-                    iconTint = CosVolumeTint,
-                ) {
-                    Box(
-                        Modifier.fillMaxSize().thenIf(interactive) {
-                            Modifier.sliderGestures(
-                                scope, onValueChanged, onValueChangeFinished,
-                                onLongPress ?: toggleMute, toggleMute,
+                Box(track) {
+                    CosGlassSlider(
+                        width = verticalWidth ?: 75.dp,
+                        height = sliderHeight,
+                        fraction = sliderValue,
+                        icon = painterResource(
+                            mediaVolumeIcon(
+                                muted = isMuted || currentVolume == 0,
+                                headphones = headphones,
+                                speaker = R.drawable.ic_volume_media,
                             )
-                        }
-                    )
+                        ),
+                        iconTint = CosVolumeTint,
+                    ) {
+                        Box(
+                            Modifier.fillMaxSize().thenIf(interactive) {
+                                Modifier.sliderGestures(
+                                    scope, onValueChanged, onValueChangeFinished,
+                                    onLongPress ?: toggleMute, toggleMute,
+                                )
+                            }
+                        )
+                    }
                 }
             } else {
                 VerticalSlider(
@@ -458,6 +472,9 @@ fun VolumeLayout(
                     housingWidth = verticalWidth,
                     interactive = interactive,
                     capsule = capsule,
+                    stretch = stretch,
+                    glyph = glyph,
+                    track = track,
                 )
             }
         }
@@ -476,6 +493,7 @@ fun BrightnessLayout(
     interactive: Boolean = true,
     capsule: Boolean = false,
     onLongPress: (() -> Unit)? = null,
+    track: Modifier = Modifier,
 ) {
     val context = LocalContext.current
     val contentResolver = context.contentResolver
@@ -589,6 +607,8 @@ fun BrightnessLayout(
     Box(modifier = commonModifier) {
         AlwaysDarkMode {
             val scope = rememberCoroutineScope()
+            val stretch = rememberSliderStretch(scope)
+            val glyph = levelGlyph(LevelGlyph.Sun.takeIf { !isAuto })
             val icon =
                 painterResource(
                     id =
@@ -609,26 +629,30 @@ fun BrightnessLayout(
                     modifier = Modifier,
                     housingHeight = sliderHeight,
                     interactive = interactive,
+                    stretch = stretch,
+                    glyph = glyph,
                 )
             } else if (cosExperience || cosStyle) {
-                CosGlassSlider(
-                    width = verticalWidth ?: 75.dp,
-                    height = sliderHeight,
-                    fraction = sliderValue,
-                    icon = painterResource(
-                        if (isAuto) R.drawable.ic_qs_brightness_auto_on_new
-                        else R.drawable.ic_qs_brightness_auto_off_new
-                    ),
-                    iconTint = if (isAuto) CosAutoBrightnessTint else null,
-                ) {
-                    Box(
-                        Modifier.fillMaxSize().thenIf(interactive) {
-                            Modifier.sliderGestures(
-                                scope, onValueChanged, onValueChangeFinished,
-                                onLongPress ?: toggleBrightnessMode, toggleBrightnessMode,
-                            )
-                        }
-                    )
+                Box(track) {
+                    CosGlassSlider(
+                        width = verticalWidth ?: 75.dp,
+                        height = sliderHeight,
+                        fraction = sliderValue,
+                        icon = painterResource(
+                            if (isAuto) R.drawable.ic_qs_brightness_auto_on_new
+                            else R.drawable.ic_qs_brightness_auto_off_new
+                        ),
+                        iconTint = if (isAuto) CosAutoBrightnessTint else null,
+                    ) {
+                        Box(
+                            Modifier.fillMaxSize().thenIf(interactive) {
+                                Modifier.sliderGestures(
+                                    scope, onValueChanged, onValueChangeFinished,
+                                    onLongPress ?: toggleBrightnessMode, toggleBrightnessMode,
+                                )
+                            }
+                        )
+                    }
                 }
             } else {
                 VerticalSlider(
@@ -646,6 +670,9 @@ fun BrightnessLayout(
                     housingWidth = verticalWidth,
                     interactive = interactive,
                     capsule = capsule,
+                    stretch = stretch,
+                    glyph = glyph,
+                    track = track,
                 )
             }
         }
@@ -668,6 +695,9 @@ fun VerticalSlider(
     housingWidth: Dp? = 75.dp,
     capsule: Boolean = false,
     glassIconTint: Color? = null,
+    stretch: SliderStretch? = null,
+    glyph: LevelGlyph? = null,
+    track: Modifier = Modifier,
 ) {
     val glass = liquidGlassOn && !isStockQsStyle
     val iconSize = if (capsule) 28.dp else 24.dp
@@ -681,6 +711,14 @@ fun VerticalSlider(
             .lunarisSwitchRow(LocalLunarisSwitchArc.current)
             .then(housingWidth?.let { Modifier.width(it) } ?: Modifier.fillMaxWidth())
             .height(housingHeight)
+            // Outside the stretch, which would move the finger's position along with the slider.
+            .thenIf(interactive) {
+                Modifier.sliderGestures(
+                    scope, onValueChanged, onValueChangeFinished, onLongPress, onTap, stretch,
+                )
+            }
+            .sliderStretch(stretch, vertical = true)
+            .then(track)
             .clip(
                 if (capsule) RoundedCornerShape(percent = 50)
                 else cornerRadius?.let { RoundedCornerShape(it) } ?: RoundedCornerShape(percent = 50)
@@ -689,12 +727,7 @@ fun VerticalSlider(
             .glassRim(
                 if (capsule) RoundedCornerShape(percent = 50)
                 else cornerRadius?.let { RoundedCornerShape(it) } ?: RoundedCornerShape(percent = 50)
-            )
-            .thenIf(interactive) {
-                Modifier.sliderGestures(
-                    scope, onValueChanged, onValueChangeFinished, onLongPress, onTap,
-                )
-            },
+            ),
         contentAlignment = Alignment.BottomCenter
     ) {
         val fillHeight = housingHeight * value
@@ -713,26 +746,35 @@ fun VerticalSlider(
                 )
         )
 
-        Icon(
-            painter = icon,
-            contentDescription = null,
-            tint = fixedTint ?: MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier
-                .padding(bottom = iconBottomPadding)
+        val glyphScale = glyph.scale(value)
+        val iconModifier =
+            Modifier.padding(bottom = iconBottomPadding)
+                .glyphMotion(glyph, glyphScale, stretch, vertical = true)
                 .size(iconSize)
+        SliderGlyph(
+            painter = icon,
+            tint =
+                if (glyph != null && fixedTint != null) Color.White
+                else fixedTint ?: MaterialTheme.colorScheme.onSurface,
+            glyph = glyph,
+            level = value,
+            modifier = iconModifier,
         )
         // The part of the icon the fill covers is drawn in the colour on the fill, so the icon
         // reads at every level, also when the fill ends across it.
-        if (fixedTint == null) {
-            Icon(
+        if (fixedTint == null || glyph != null) {
+            SliderGlyph(
                 painter = icon,
-                contentDescription = null,
-                tint = onFill,
-                modifier = Modifier
-                    .padding(bottom = iconBottomPadding)
-                    .size(iconSize)
+                tint = fixedTint ?: onFill,
+                glyph = glyph,
+                level = value,
+                modifier = iconModifier
                     .drawWithContent {
-                        val fillTop = (iconBottomPadding + iconSize - housingHeight * value).toPx()
+                        val centre = size.height / 2
+                        val fillTop =
+                            centre +
+                                ((iconBottomPadding + iconSize - housingHeight * value).toPx() -
+                                    centre) / glyphScale
                         if (fillTop < size.height) {
                             clipRect(top = fillTop.coerceAtLeast(0f)) {
                                 this@drawWithContent.drawContent()
@@ -756,6 +798,8 @@ fun HorizontalSlider(
     modifier: Modifier = Modifier,
     housingHeight: Dp,
     interactive: Boolean = true,
+    stretch: SliderStretch? = null,
+    glyph: LevelGlyph? = null,
 ) {
     val iconSize = 22.dp
     val iconStartPadding = 14.dp
@@ -765,9 +809,6 @@ fun HorizontalSlider(
                 .lunarisSwitchRow(LocalLunarisSwitchArc.current)
                 .fillMaxWidth()
                 .height(housingHeight)
-                .clip(RoundedCornerShape(percent = 50))
-                .background(glassSurface())
-                .glassRim(RoundedCornerShape(percent = 50))
                 .thenIf(interactive) {
                     Modifier.sliderGesturesHorizontal(
                         scope,
@@ -775,8 +816,13 @@ fun HorizontalSlider(
                         onValueChangeFinished,
                         onLongPress,
                         onTap,
+                        stretch,
                     )
-                },
+                }
+                .sliderStretch(stretch, vertical = false)
+                .clip(RoundedCornerShape(percent = 50))
+                .background(glassSurface())
+                .glassRim(RoundedCornerShape(percent = 50)),
         contentAlignment = Alignment.CenterStart,
     ) {
         val fillWidth = maxWidth * value
@@ -791,16 +837,125 @@ fun HorizontalSlider(
                     .background(MaterialTheme.colorScheme.primary)
         )
         val iconCovered = fillWidth > iconStartPadding + iconSize
-        Icon(
+        SliderGlyph(
             painter = icon,
-            contentDescription = null,
             tint =
                 if (iconCovered) MaterialTheme.colorScheme.onPrimary
                 else MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(start = iconStartPadding).size(iconSize),
+            glyph = glyph,
+            level = value,
+            modifier =
+                Modifier.padding(start = iconStartPadding)
+                    .glyphMotion(glyph, glyph.scale(value), stretch, vertical = false)
+                    .size(iconSize),
         )
     }
 }
+
+/** Towards 1 past the maximum, towards -1 past zero. */
+class SliderStretch(private val scope: CoroutineScope) {
+    private val pull = Animatable(0f)
+
+    val value: Float
+        get() = pull.value
+
+    /** [over] is how far the finger is past an end; the pull is half way there at [reach]. */
+    fun drag(over: Float, reach: Float) {
+        // Within the ends there is nothing to set, and a slider still settling carries on.
+        if (over == 0f && pull.targetValue == 0f) return
+        scope.launch { pull.snapTo(over / (abs(over) + reach)) }
+    }
+
+    fun release() {
+        scope.launch { pull.animateTo(0f, spring(dampingRatio = 0.75f, stiffness = 70f, 0.001f)) }
+    }
+}
+
+/** Only the Penguin panel's sliders stretch. */
+@Composable
+private fun rememberSliderStretch(scope: CoroutineScope): SliderStretch? {
+    val stretch = remember(scope) { SliderStretch(scope) }
+    return stretch.takeIf { LocalQsPanelStyle.current == QsPanelStyle.Penguin }
+}
+
+private fun Modifier.sliderStretch(stretch: SliderStretch?, vertical: Boolean): Modifier =
+    if (stretch == null) this
+    else
+        graphicsLayer {
+            val pull = stretch.value
+            val across = 1f - 0.075f * abs(pull)
+            val longer = 7.dp.toPx() * abs(pull)
+            val shift = 9.dp.toPx() * pull
+            if (vertical) {
+                scaleX = across
+                scaleY = 1f + longer / size.height
+                translationY = -shift
+            } else {
+                scaleX = 1f + longer / size.width
+                scaleY = across
+                translationX = shift
+            }
+        }
+
+enum class LevelGlyph {
+    Still,
+    Sun,
+    Speaker,
+}
+
+/** The glyph on the Penguin panel, or null on the styles whose icons do not follow the level. */
+@Composable
+private fun levelGlyph(glass: LevelGlyph?): LevelGlyph? =
+    if (LocalQsPanelStyle.current != QsPanelStyle.Penguin) null
+    else glass.takeIf { liquidGlassOn } ?: LevelGlyph.Still
+
+private fun LevelGlyph?.scale(level: Float): Float =
+    if (this == LevelGlyph.Sun) 0.8f + 0.35f * level else 1f
+
+private fun Modifier.glyphMotion(
+    glyph: LevelGlyph?,
+    scale: Float,
+    stretch: SliderStretch?,
+    vertical: Boolean,
+): Modifier =
+    if (glyph == null) this
+    else
+        graphicsLayer {
+            scaleX = scale
+            scaleY = scale
+            // Pulled below zero, the icon runs ahead of the slider.
+            val ahead = 8.dp.toPx() * (-(stretch?.value ?: 0f)).coerceAtLeast(0f)
+            if (vertical) translationY = ahead else translationX = -ahead
+        }
+
+@Composable
+private fun SliderGlyph(
+    painter: Painter,
+    tint: Color,
+    glyph: LevelGlyph?,
+    level: Float,
+    modifier: Modifier,
+) {
+    if (glyph != LevelGlyph.Speaker) {
+        Icon(painter = painter, contentDescription = null, tint = tint, modifier = modifier)
+        return
+    }
+    Spacer(
+        modifier.drawBehind {
+            val filter = ColorFilter.tint(tint)
+            fun part(from: Float, to: Float, alpha: Float) =
+                clipRect(left = size.width * from, right = size.width * to) {
+                    with(painter) { draw(size, alpha, filter) }
+                }
+            // Where lg_glyph_speaker_2_fill has its body, inner wave and outer wave.
+            part(0f, 0.6f, 1f)
+            part(0.6f, 0.825f, waveAlpha(level / 0.33f))
+            part(0.825f, 1f, waveAlpha((level - 0.33f) / 0.45f))
+        }
+    )
+}
+
+private fun waveAlpha(lit: Float): Float = 0.3f + 0.7f * lit.coerceIn(0f, 1f)
 
 fun Modifier.sliderGesturesHorizontal(
     scope: CoroutineScope,
@@ -808,8 +963,11 @@ fun Modifier.sliderGesturesHorizontal(
     onValueChangeFinished: (Float) -> Unit,
     onLongPress: () -> Unit,
     onTap: () -> Unit = onLongPress,
+    stretch: SliderStretch? = null,
 ): Modifier =
-    sliderPointer(scope, vertical = false, onValueChanged, onValueChangeFinished, onLongPress, onTap)
+    sliderPointer(
+        scope, vertical = false, onValueChanged, onValueChangeFinished, onLongPress, onTap, stretch,
+    )
 
 fun Modifier.sliderGestures(
     scope: CoroutineScope,
@@ -817,8 +975,11 @@ fun Modifier.sliderGestures(
     onValueChangeFinished: (Float) -> Unit,
     onLongPress: () -> Unit,
     onTap: () -> Unit = onLongPress,
+    stretch: SliderStretch? = null,
 ): Modifier =
-    sliderPointer(scope, vertical = true, onValueChanged, onValueChangeFinished, onLongPress, onTap)
+    sliderPointer(
+        scope, vertical = true, onValueChanged, onValueChangeFinished, onLongPress, onTap, stretch,
+    )
 
 /** Dragging sets the level; a tap runs [onTap] and a long press [onLongPress]. */
 private fun Modifier.sliderPointer(
@@ -828,7 +989,8 @@ private fun Modifier.sliderPointer(
     onValueChangeFinished: (Float) -> Unit,
     onLongPress: () -> Unit,
     onTap: () -> Unit,
-): Modifier = pointerInput(Unit) {
+    stretch: SliderStretch?,
+): Modifier = pointerInput(stretch) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false)
         down.consume()
@@ -859,14 +1021,18 @@ private fun Modifier.sliderPointer(
                     longPressJob.cancel()
                 }
                 if (dragged) {
-                    lastProgress =
-                        if (vertical) (1f - change.position.y / size.height).coerceIn(0f, 1f)
-                        else (change.position.x / size.width).coerceIn(0f, 1f)
+                    val progress =
+                        if (vertical) 1f - change.position.y / size.height
+                        else change.position.x / size.width
+                    lastProgress = progress.coerceIn(0f, 1f)
                     onValueChanged(lastProgress)
+                    val length = if (vertical) size.height else size.width
+                    stretch?.drag((progress - lastProgress) * length, reach = 60.dp.toPx())
                 }
             }
         } finally {
             longPressJob.cancel()
+            stretch?.release()
         }
         when {
             dragged -> onValueChangeFinished(lastProgress)

@@ -6,11 +6,13 @@
 package com.penguin.systemui.qs
 
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import com.android.compose.animation.scene.ContentScope
@@ -30,6 +32,7 @@ import com.android.systemui.qs.shared.style.LocalQsPanelStyle
 import com.android.systemui.qs.shared.style.PenguinQsStyle
 import com.android.systemui.qs.shared.style.QsPanelStyle
 import com.android.systemui.qs.shared.style.QsPanelStyleRepository
+import com.android.systemui.qs.shared.style.glassControlPress
 import com.android.systemui.qs.shared.style.panelStyle
 import com.android.systemui.qs.shared.ui.QuickSettings
 import com.android.systemui.qs.ui.composable.ControlCentreTop
@@ -44,6 +47,7 @@ import com.android.systemui.qs.ui.composable.TilePanels
 import com.android.systemui.qs.ui.composable.closeExpansions
 import com.android.systemui.qs.ui.composable.controlCentreTopShown
 import com.android.systemui.qs.ui.composable.compactPanelWidth
+import com.android.systemui.qs.ui.composable.floatingShade
 import com.android.systemui.qs.ui.composable.controlCentreWide
 import com.android.systemui.qs.ui.composable.largeScreenControlCentre
 import com.android.systemui.qs.ui.composable.penguinExpansionOpen
@@ -156,8 +160,16 @@ constructor(
             rememberViewModel(traceName = "PenguinFooterEdit") {
                 viewModel.editModeButtonViewModelFactory.create()
             }
-        EditModeButton(viewModel = editButton, isVisible = true)
+        EditModeButton(editButton, buttonPress(viewModel)(CircleShape), isVisible = true)
     }
+
+    @Composable
+    override fun buttonPress(viewModel: QuickSettingsContainerViewModel): (Shape) -> Modifier =
+        if (viewModel.panelStyle == QsPanelStyle.Penguin) {
+            { shape -> Modifier.glassControlPress(shape) }
+        } else {
+            { Modifier }
+        }
 
     @Composable
     override fun wideOverlay(viewModel: QuickSettingsContainerViewModel): Boolean =
@@ -165,7 +177,10 @@ constructor(
 
     @Composable
     override fun overlayPanelWidth(viewModel: QuickSettingsContainerViewModel): Dp? =
-        if (viewModel.panelStyle == QsPanelStyle.Penguin && largeScreenControlCentre()) {
+        if (
+            viewModel.panelStyle == QsPanelStyle.Penguin &&
+                (largeScreenControlCentre() || floatingShade())
+        ) {
             compactPanelWidth()
         } else {
             null

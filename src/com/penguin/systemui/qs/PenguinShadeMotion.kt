@@ -19,6 +19,7 @@ import com.android.systemui.qs.composefragment.effectiveQsPanelStyle
 import com.android.systemui.qs.shared.style.QsPanelStyle
 import com.android.systemui.qs.ui.composable.QuickSettingsShade
 import com.android.systemui.scene.shared.model.Overlays
+import com.android.systemui.scene.ui.composable.LocalSceneContainerPreloadedResources
 import com.android.systemui.scene.ui.composable.transitions.cosNotificationsToQuickSettingsSwitch
 import com.android.systemui.scene.ui.composable.transitions.cosPanelSwitchFade
 import com.android.systemui.scene.ui.composable.transitions.cosSpring
@@ -34,6 +35,7 @@ class PenguinShadeMotion @Inject constructor() : ShadeMotion {
     private var defaultQsStyle = false
     private var cos = false
     private var tabletSwitch = false
+    private var fullWidth = false
     private var stockMotion = false
     private var cascade = false
 
@@ -43,12 +45,13 @@ class PenguinShadeMotion @Inject constructor() : ShadeMotion {
         defaultQsStyle = style.stockLayout
         cos = rememberCosFeature(CosFeature.Shade)
         tabletSwitch = isTabletPanelSwitch()
+        fullWidth = LocalSceneContainerPreloadedResources.current.isFullWidthShade
         // The Default and Stock styles draw AOSP's own panels, so they also reveal like AOSP
         // unless the COS shade is on.
         stockMotion = defaultQsStyle && !cos
         // The ColorOS Control Centre unfolds module by module itself.
         cascade = cos && style == QsPanelStyle.ColorOs
-        return listOf(defaultQsStyle, cos, tabletSwitch, cascade)
+        return listOf(defaultQsStyle, cos, tabletSwitch, fullWidth, cascade)
     }
 
     override fun useStockMotion(): Boolean = stockMotion
@@ -96,7 +99,7 @@ class PenguinShadeMotion @Inject constructor() : ShadeMotion {
             key = CosShadeSwitch,
         ) {
             if (!tabletSwitch) {
-                cosNotificationsToQuickSettingsSwitch()
+                cosNotificationsToQuickSettingsSwitch(headersInPanels = fullWidth)
             } else {
                 cosPanelSwitchFade(
                     fromPanel = NotificationsShade.Elements.Panel,
@@ -112,7 +115,7 @@ class PenguinShadeMotion @Inject constructor() : ShadeMotion {
             key = CosShadeSwitch,
         ) {
             if (!tabletSwitch) {
-                reversed { cosNotificationsToQuickSettingsSwitch() }
+                reversed { cosNotificationsToQuickSettingsSwitch(headersInPanels = fullWidth) }
             } else {
                 cosPanelSwitchFade(
                     fromPanel = QuickSettingsShade.Elements.Panel,

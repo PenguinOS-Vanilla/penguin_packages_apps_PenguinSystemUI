@@ -186,7 +186,8 @@ internal fun ContentScope.qsHostTransition(): QsHostTransition {
             }
         QsHostTransition(
             idle = { state.transitionState !is TransitionState.Transition },
-            leaving = { leavingTransition() != null },
+            // A pull past the end is a dismissal held at its start: nothing leaves yet.
+            leaving = { (leavingTransition()?.progress ?: 0f) > 0f },
             leftProgress = { leavingTransition()?.progress?.coerceIn(0f, 1f) ?: 0f },
             shownProgress = {
                 val transition = state.transitionState as? TransitionState.Transition

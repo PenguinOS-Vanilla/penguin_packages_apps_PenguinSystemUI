@@ -64,6 +64,7 @@ import com.android.systemui.qs.composefragment.rememberMediaOutput
 import com.android.systemui.qs.composefragment.glassSurface
 import com.android.systemui.qs.shared.style.glassRim
 import com.android.systemui.qs.shared.style.liquidGlassOn
+import com.android.systemui.qs.shared.style.panelPress
 import com.android.systemui.res.R
 import com.penguin.systemui.R as PenguinR
 import kotlinx.coroutines.Dispatchers
@@ -101,22 +102,22 @@ internal fun PenguinSliderSheetContent(sheet: PenguinSliderSheet) {
     val landscape = sheetLandscape()
     val sliderHeight = sheetSliderHeight(landscape)
     val slider: @Composable () -> Unit = {
-        SheetTrack {
-            if (sheet == PenguinSliderSheet.Volume) {
-                VolumeLayout(
-                    enable = true,
-                    verticalWidth = SheetSliderWidth,
-                    sliderHeight = sliderHeight,
-                    capsule = true,
-                )
-            } else {
-                BrightnessLayout(
-                    enable = true,
-                    verticalWidth = SheetSliderWidth,
-                    sliderHeight = sliderHeight,
-                    capsule = true,
-                )
-            }
+        if (sheet == PenguinSliderSheet.Volume) {
+            VolumeLayout(
+                enable = true,
+                verticalWidth = SheetSliderWidth,
+                sliderHeight = sliderHeight,
+                capsule = true,
+                track = sheetTrack(),
+            )
+        } else {
+            BrightnessLayout(
+                enable = true,
+                verticalWidth = SheetSliderWidth,
+                sliderHeight = sliderHeight,
+                capsule = true,
+                track = sheetTrack(),
+            )
         }
     }
     val toggles: @Composable () -> Unit = {
@@ -207,19 +208,12 @@ private fun OutputDeviceLabel() {
 
 /** Under Liquid Glass the slider gets its own light track and rim. */
 @Composable
-private fun SheetTrack(content: @Composable () -> Unit) {
-    if (!liquidGlassOn) {
-        content()
-        return
-    }
+private fun sheetTrack(): Modifier {
+    if (!liquidGlassOn) return Modifier
     val shape = RoundedCornerShape(percent = 50)
-    androidx.compose.foundation.layout.Box(
-        Modifier.clip(shape)
-            .background(Color.White.copy(alpha = 0.14f))
-            .border(1.dp, Color.White.copy(alpha = 0.35f), shape)
-    ) {
-        content()
-    }
+    return Modifier.clip(shape)
+        .background(Color.White.copy(alpha = 0.14f))
+        .border(1.dp, Color.White.copy(alpha = 0.35f), shape)
 }
 
 @Composable
@@ -238,6 +232,7 @@ private fun SheetToggle(
         androidx.compose.foundation.layout.Box(
             modifier =
                 Modifier.size(ToggleSize)
+                    .then(if (enabled) Modifier.panelPress(CircleShape) else Modifier)
                     .clip(CircleShape)
                     .background(
                         if (on) MaterialTheme.colorScheme.primary

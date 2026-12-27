@@ -41,6 +41,7 @@ import com.android.systemui.qs.shared.style.liquidGlassPress
 import com.android.systemui.qs.shared.style.liquidGlassCos
 import com.android.systemui.qs.shared.style.liquidGlassCosStyle
 import com.android.systemui.qs.shared.style.liquidGlassRim
+import com.android.systemui.qs.shared.style.panelPress
 import com.android.systemui.res.R
 
 @Composable
@@ -95,8 +96,9 @@ private class StyledQsTileStyle(
         }
     }
 
-    @Composable override fun Modifier.containerBehaviour(): Modifier =
-        liquidGlassPress(glass)
+    @Composable
+    override fun Modifier.containerBehaviour(shape: Shape): Modifier =
+        panelPress(shape) { liquidGlassPress(glass) }
 
     @Composable
     override fun colorSpec(): AnimationSpec<Color> {

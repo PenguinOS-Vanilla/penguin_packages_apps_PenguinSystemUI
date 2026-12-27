@@ -17,6 +17,8 @@
 package com.android.systemui.qs.ui.composable
 
 import android.content.res.Configuration
+import com.android.systemui.penguin.LocalLunarisSwitchArc
+import com.android.systemui.penguin.lunarisSwitchRow
 import com.android.systemui.qs.composefragment.lunarisPageOverflow
 import com.android.systemui.qs.composefragment.lunarisPagerOverflow
 import android.database.ContentObserver
@@ -61,6 +63,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -126,12 +129,14 @@ import com.android.systemui.qs.panels.ui.compose.FOLDER_SPEC
 import com.android.systemui.qs.panels.ui.compose.MEDIA_SPEC
 import com.android.systemui.qs.panels.ui.compose.PenguinGrid
 import com.android.systemui.qs.panels.ui.compose.TileGrid
+import com.android.systemui.qs.panels.ui.compose.infinitegrid.CommonTileDefaults
 import com.android.systemui.qs.pipeline.shared.TileSpec
 import com.android.systemui.qs.shared.ui.QuickSettings.Elements
 import com.android.systemui.qs.shared.ui.slider.SharedSliderKey
 import com.android.systemui.qs.ui.viewmodel.QuickSettingsContainerViewModel
 import com.android.systemui.res.R
 import androidx.compose.foundation.shape.CircleShape
+import com.android.systemui.scene.ui.composable.LocalSceneContainerPreloadedResources
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -353,6 +358,11 @@ internal fun wideControlCentre(): Boolean =
 @Composable
 internal fun largeScreenControlCentre(): Boolean =
     LocalConfiguration.current.smallestScreenWidthDp >= 600
+
+/** The shade floats beside the notifications instead of filling the screen. */
+@Composable
+internal fun floatingShade(): Boolean =
+    !LocalSceneContainerPreloadedResources.current.isFullWidthShade
 
 /** Width of the compact large-screen panel: four tile columns and the grid margins. */
 @Composable
@@ -868,7 +878,11 @@ internal fun ContentScope.GridItemContent(
     }
     val oneUi = LocalPenguinGridFlavor.current == PenguinGrid.Flavor.OneUi
     val loose = LocalPenguinGridLoose.current
-    Box(modifier.onGloballyPositioned { bounds = it.boundsInRoot() }) {
+    Box(
+        modifier
+            .lunarisSwitchRow(LocalLunarisSwitchArc.current)
+            .onGloballyPositioned { bounds = it.boundsInRoot() }
+    ) {
         when (item.spec) {
             PenguinGrid.ONEUI_TOGGLES_SPEC -> {
                 val tiles = viewModel.tileGridViewModel.tileViewModels
@@ -1059,13 +1073,27 @@ internal fun ControlGrid(
 ) {
     val rowHeight = penguinCell()
     val gap = PenguinGridGap
+    // A grid narrower than its columns shrinks its cells.
+    var shrunkCellPx by remember { mutableIntStateOf(0) }
+    val cell =
+        if (shrunkCellPx > 0) with(LocalDensity.current) { shrunkCellPx.toDp() } else rowHeight
     Layout(
         modifier = modifier,
-        content = { items.forEach { item -> key(item.spec) { Box { content(item) } } } },
+        content = {
+            CompositionLocalProvider(
+                LocalPenguinCell provides cell,
+                CommonTileDefaults.LocalTileHeight provides cell,
+            ) {
+                items.forEach { item -> key(item.spec) { Box { content(item) } } }
+            }
+        },
     ) { measurables, constraints ->
         val gapPx = gap.roundToPx()
         val cellPx =
             min(rowHeight.roundToPx(), (constraints.maxWidth - gapPx * (columns - 1)) / columns)
+        if (!isLookingAhead) {
+            shrunkCellPx = if (cellPx < rowHeight.roundToPx()) cellPx.coerceAtLeast(1) else 0
+        }
         val gapXPx =
             if (columns > 1) (constraints.maxWidth - cellPx * columns) / (columns - 1) else 0
         val placeables =

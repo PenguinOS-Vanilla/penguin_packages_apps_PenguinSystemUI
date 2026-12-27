@@ -64,6 +64,7 @@ import androidx.core.graphics.drawable.toBitmap
 import com.android.systemui.plugins.ActivityStarter
 import com.android.systemui.qs.composefragment.glassSurface
 import com.android.systemui.qs.shared.style.glassRim
+import com.android.systemui.qs.shared.style.panelPress
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -304,7 +305,8 @@ internal fun PenguinTilePanelContent(spec: String) {
         shown?.settings?.let { settings ->
             Spacer(Modifier.height(24.dp))
             Box(
-                Modifier.clip(RoundedCornerShape(percent = 50))
+                Modifier.panelPress(RoundedCornerShape(percent = 50))
+                    .clip(RoundedCornerShape(percent = 50))
                     .background(Color.White.copy(alpha = 0.16f))
                     .clickable {
                         closeExpansions()
@@ -361,6 +363,7 @@ private fun Option(item: TilePanels.Item, selected: Boolean, onClick: () -> Unit
     ) {
         Box(
             Modifier.size(OptionSize)
+                .panelPress(CircleShape)
                 .clip(CircleShape)
                 .background(
                     if (selected) MaterialTheme.colorScheme.primary
