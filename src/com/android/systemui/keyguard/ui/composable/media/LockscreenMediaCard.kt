@@ -250,9 +250,8 @@ private fun MediaCardBody(
     val glass = liquidGlassEnabled()
     val cosGlass = liquidGlassCosStyle()
     val cos = rememberCosFeature(CosFeature.LockscreenMedia)
-    val lens = com.android.systemui.qs.shared.style.LiquidGlass
-        .lens(androidx.compose.ui.platform.LocalContext.current).value
     val context = androidx.compose.ui.platform.LocalContext.current
+    val lens = glass && com.android.systemui.qs.shared.style.LiquidGlass.lens(context).value
     val uiMode = androidx.compose.ui.platform.LocalConfiguration.current.uiMode
     val tuneGeneration = com.android.systemui.qs.shared.style.LiquidGlassTune.generation.value
     val cosShade = rememberCosFeature(CosFeature.ShadeLook)
