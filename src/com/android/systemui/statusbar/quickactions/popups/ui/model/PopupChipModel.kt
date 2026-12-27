@@ -97,6 +97,12 @@ data class CallPopupModel(
     val muted: Boolean,
     val onMute: (() -> Unit)?,
     val onOpen: (() -> Unit)?,
+    val onAddPeople: (() -> Unit)? = null,
+    val onContactCard: (() -> Unit)? = null,
+    val recording: Boolean = false,
+    val onRecord: (() -> Unit)? = null,
+    val held: Boolean = false,
+    val onHold: (() -> Unit)? = null,
 )
 
 /** Rich popup contents associated with a status bar chip. */

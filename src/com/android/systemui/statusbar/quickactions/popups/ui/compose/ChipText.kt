@@ -19,9 +19,15 @@ package com.android.systemui.statusbar.quickactions.popups.ui.compose
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import com.android.systemui.statusbar.quickactions.popups.ui.model.PopupChipModel
+import com.android.systemui.statusbar.quickactions.popups.ui.model.PopupContentModel
+import com.android.systemui.statusbar.quickactions.popups.ui.model.SystemEventKind
 
 @Composable
 internal fun rememberChipText(model: PopupChipModel.Shown): String? {
+    // A running timer shows the time left, not its label.
+    (model.popupContent as? PopupContentModel.SystemEvent)
+        ?.takeIf { it.kind == SystemEventKind.Timer && it.timerEndElapsedRealtimeMs != null }
+        ?.let { return rememberTimerText(it) }
     val start = model.callStartTimeMs ?: return model.chipText
     return rememberCallDurationText(start)
 }
@@ -32,5 +38,6 @@ internal fun rememberCallDurationText(start: Long): String {
         android.os.SystemClock.elapsedRealtime() -
             (System.currentTimeMillis() - start).coerceAtLeast(0L)
     }
-    return rememberElapsedDurationText(base)
+    // 0:06 rather than 00:06, as on iOS.
+    return rememberElapsedDurationText(base).removePrefix("0")
 }

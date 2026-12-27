@@ -305,6 +305,12 @@ sealed class IslandEvent(open val priority: Int, val id: String) : Comparable<Is
         val speaker: android.app.PendingIntent? = null,
         val muted: Boolean? = null,
         val mute: android.app.PendingIntent? = null,
+        val addCall: android.app.PendingIntent? = null,
+        val contact: android.app.PendingIntent? = null,
+        val recording: Boolean = false,
+        val record: android.app.PendingIntent? = null,
+        val held: Boolean = false,
+        val hold: android.app.PendingIntent? = null,
     )
 
     data class Notification(

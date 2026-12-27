@@ -111,6 +111,7 @@ fun StatusBarDynamicIslandContainer(
     SideEffect {
         CosIsland.iosHeight =
             if (iosHeight) CosIsland.iosHeightFor(smallestWidth, statusBarHeight) else null
+        CosIsland.maxHeight = CosIsland.maxHeightFor(statusBarHeight)
     }
     // Tablets show the desktop-windowing app handle at the top centre, where the island sits.
     // Step the island aside so the handle stays visible and tappable. Phones keep their layout.
@@ -377,6 +378,7 @@ fun StatusBarDynamicIslandContainer(
                         hole = cutoutSpec.holeSize,
                         tall = chip.isCallChip(),
                         morph = fluid,
+                        rim = rememberIslandRim(chip),
                         onGone = {
                             present = false
                             leaving[0] = null

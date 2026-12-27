@@ -16,6 +16,8 @@
 
 package com.android.systemui.statusbar.quickactions.popups.ui.compose
 
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material.icons.Icons
 import android.view.DisplayCutout
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -201,20 +203,29 @@ fun StatusBarDynamicIslandChip(
             cos && !isMediaChip && cutoutSpec.cutoutCenterX != null
         }
 
+    // As on iOS a call shows its handset and timer before the camera and its waveform after it.
+    val cosCall = cos && viewModel.isCallChip()
+    val callHeight = CosIsland.height(cutoutSpec.holeSize, tall = true)
     CameraSplitRow(
-        leadingCount = viewModel.icons.size,
+        leadingCount = viewModel.icons.size + if (cosCall) 1 else 0,
         cameraGap = cosCameraGap,
-        widthScale = widthScale,
+        widthScale = if (cosCall) 1f else widthScale,
+        spacing = if (cosCall) CallIslandSpacing else CameraSplitSpacing,
         modifier =
             modifier
                 .then(boundsModifier)
                 .then(
-                    if (cos) {
-                        Modifier.height(CosIsland.height(cutoutSpec.holeSize, viewModel.isCallChip()))
+                    if (cosCall) {
+                        val width = CosIsland.iosCallWidth
+                        Modifier.height(callHeight)
                             .widthIn(
-                                min =
-                                    (if (viewModel.isCallChip()) CosIsland.CallMinWidth
-                                    else CosIsland.MinWidth) * widthScale,
+                                min = width ?: CosIsland.CallMinWidth,
+                                max = width ?: CosIsland.CallMaxWidth,
+                            )
+                    } else if (cos) {
+                        Modifier.height(CosIsland.height(cutoutSpec.holeSize))
+                            .widthIn(
+                                min = CosIsland.MinWidth * widthScale,
                                 max = CosIsland.MaxWidth * widthScale,
                             )
                     } else {
@@ -239,7 +250,9 @@ fun StatusBarDynamicIslandChip(
                     onLongClick = mediaOpenApp?.let { { hapticOnLongPress() } },
                 )
                 .then(
-                    if (cos) {
+                    if (cosCall) {
+                        Modifier.padding(horizontal = callHeight * 0.3f)
+                    } else if (cos) {
                         Modifier.padding(horizontal = CosIsland.Padding)
                     } else {
                         Modifier.padding(
@@ -259,8 +272,17 @@ fun StatusBarDynamicIslandChip(
         val callAccent =
             (viewModel.popupContent as? PopupContentModel.SystemEvent)
                 ?.takeIf { it.kind == SystemEventKind.Call }
-                ?.let { IslandAccents.Calls }
+                ?.let { if (cos) CallIslandGreen else IslandAccents.Calls }
         viewModel.icons.forEachIndexed { index, chipIcon ->
+            if (cosCall) {
+                androidx.compose.material3.Icon(
+                    Icons.Filled.Call,
+                    contentDescription = null,
+                    tint = CallIslandGreen,
+                    modifier = Modifier.size(callHeight * 0.5f),
+                )
+                return@forEachIndexed
+            }
             val isArtworkLike =
                 index == 0 &&
                     (viewModel.popupContent is PopupContentModel.Media ||
@@ -312,7 +334,11 @@ fun StatusBarDynamicIslandChip(
             )
         }
 
-        rememberChipText(viewModel)
+        val callTextSize = with(LocalDensity.current) { (callHeight * 0.4f).toSp() }
+        val chipText = rememberChipText(viewModel)
+        // The waveform stays after the camera while there is no timer to show.
+        if (cosCall && chipText.isNullOrBlank()) Spacer(Modifier)
+        chipText
             ?.takeIf {
                 !isMediaChip &&
                     viewModel.popupContent !is PopupContentModel.ScreenRecord &&
@@ -323,7 +349,13 @@ fun StatusBarDynamicIslandChip(
                 Text(
                     text = text,
                     style =
-                        if (cos) {
+                        if (cosCall) {
+                            MaterialTheme.typography.labelLarge.copy(
+                                fontSize = callTextSize,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFeatureSettings = "tnum",
+                            )
+                        } else if (cos) {
                             MaterialTheme.typography.labelLarge.copy(
                                 fontSize = CosIsland.TextSize,
                                 fontWeight = FontWeight.Medium,
@@ -381,6 +413,16 @@ fun StatusBarDynamicIslandChip(
                     color = chipContentColor,
                     showSwipeHint = pageCount > 1,
                 )
+            is PopupContentModel.SystemEvent ->
+                if (popupContent.kind == SystemEventKind.Call) {
+                    if (cosCall) {
+                        CallWaveform(callHeight, active = viewModel.callStartTimeMs != null)
+                    } else {
+                        CallVoicePrint(size = CosIsland.IconSize * 0.8f)
+                    }
+                } else if (pageCount > 1) {
+                    SwipeHint(color = chipContentColor.copy(alpha = 0.72f))
+                }
             else -> {
                 if (pageCount > 1) {
                     SwipeHint(color = chipContentColor.copy(alpha = 0.72f))
@@ -389,6 +431,19 @@ fun StatusBarDynamicIslandChip(
         }
     }
 }
+
+/** Call audio never reaches the output mix, so this one is animated rather than measured. */
+@Composable
+internal fun CallVoicePrint(size: Dp) {
+    CosVoicePrint(
+        playing = true,
+        size = size,
+        colors = IslandAccents.Calls to IslandAccents.Calls.copy(alpha = 0.7f),
+        reactive = false,
+    )
+}
+
+private val CallVoicePrintSize = 18.dp
 
 @Composable
 private fun UtilityStatusIslandChip(
@@ -414,7 +469,13 @@ private fun UtilityStatusIslandChip(
     val deviceImage = (viewModel.popupContent as? PopupContentModel.SystemEvent)
         ?.takeIf { it.kind == SystemEventKind.Bluetooth }?.image
     val deviceImageSize = 20.dp
-    val deviceImageSpace = if (deviceImage != null) deviceImageSize + 6.dp else 0.dp
+    val isCall = viewModel.isCallChip()
+    val deviceImageSpace =
+        when {
+            deviceImage != null -> deviceImageSize + 6.dp
+            isCall -> CallVoicePrintSize + 6.dp
+            else -> 0.dp
+        }
     val omitCameraGap = when (val content = viewModel.popupContent) {
         is PopupContentModel.Stopwatch -> true
         is PopupContentModel.SystemEvent ->
@@ -576,6 +637,7 @@ private fun UtilityStatusIslandChip(
                     Icon(icon = artwork, tint = Color.Unspecified,
                         modifier = Modifier.size(deviceImageSize))
                 }
+                if (isCall) CallVoicePrint(size = CallVoicePrintSize)
             }
         }
         if (!hasBalancedSegments) Spacer(modifier = Modifier.width(10.dp))
@@ -661,6 +723,7 @@ private fun CameraSplitRow(
     horizontalArrangement: Arrangement.Horizontal,
     verticalAlignment: Alignment.Vertical,
     widthScale: Float = 1f,
+    spacing: Dp = CameraSplitSpacing,
     content: @Composable () -> Unit,
 ) {
     if (cameraGap == null && widthScale > 1f) {
@@ -679,7 +742,7 @@ private fun CameraSplitRow(
     }
     Layout(content = content, modifier = modifier) { measurables, constraints ->
         val gapPx = cameraGap.roundToPx()
-        val spacingPx = CameraSplitSpacing.roundToPx()
+        val spacingPx = spacing.roundToPx()
         val sideMaxPx = ((constraints.maxWidth - gapPx) / 2).coerceAtLeast(0)
         fun measureSide(items: List<Measurable>): List<Placeable> {
             var remaining = sideMaxPx
@@ -796,6 +859,8 @@ internal fun rememberPenguinIslandWidthScale(): Float {
 }
 
 private val CameraSplitSpacing = 8.dp
+private val CallIslandSpacing = 3.dp
+private val CallIslandGreen = Color(0xFF7FFB7F)
 
 private val CompactIslandMaxWidth = 192.dp
 private val CompactMediaIslandWidth = 108.dp

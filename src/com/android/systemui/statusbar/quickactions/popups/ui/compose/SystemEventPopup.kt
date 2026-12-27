@@ -81,9 +81,15 @@ private val EventPopupShape = RoundedCornerShape(32.dp)
 /** Added events use the same surface, badge, typography and controls as the original popups. */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun SystemEventPopup(model: PopupContentModel.SystemEvent, modifier: Modifier = Modifier) {
+fun SystemEventPopup(
+    model: PopupContentModel.SystemEvent,
+    modifier: Modifier = Modifier,
+    stacked: Boolean = false,
+    /** Stops a card that opened by itself from closing by itself. */
+    onKeepOpen: () -> Unit = {},
+) {
     model.call?.let {
-        CallIslandCard(model, it, modifier)
+        CallIslandCard(model, it, modifier, stacked, onKeepOpen)
         return
     }
     if (model.kind == SystemEventKind.Ongoing) {

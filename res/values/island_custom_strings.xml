@@ -29,6 +29,19 @@
     <string name="dynamic_island_call_speaker">Speaker</string>
     <string name="dynamic_island_call_mute">Mute</string>
     <string name="dynamic_island_call_more">Open call</string>
+    <string name="dynamic_island_call_on_hold">On hold</string>
+    <!-- The call card's three-dots menu. -->
+    <string name="dynamic_island_call_menu">More options</string>
+    <string name="dynamic_island_call_menu_back">Back to call</string>
+    <string name="dynamic_island_call_add_people">Add People</string>
+    <string name="dynamic_island_call_contact_card">Contact Card</string>
+    <string name="dynamic_island_call_recording">Call Recording</string>
+    <string name="dynamic_island_call_recording_off">Save this call\'s audio</string>
+    <string name="dynamic_island_call_recording_on">Recording, tap to stop</string>
+    <string name="dynamic_island_call_hold">Hold</string>
+    <string name="dynamic_island_call_hold_summary">Put the caller on hold</string>
+    <string name="dynamic_island_call_resume">Resume</string>
+    <string name="dynamic_island_call_resume_summary">The call is on hold</string>
     <string name="dynamic_island_call_incoming">Incoming call</string>
     <string name="dynamic_island_call_calling">Calling…</string>
     <string name="dynamic_island_event_timer">Timer</string>

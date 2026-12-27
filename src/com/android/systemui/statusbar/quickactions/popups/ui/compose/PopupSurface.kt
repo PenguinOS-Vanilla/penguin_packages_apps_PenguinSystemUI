@@ -141,6 +141,8 @@ fun PopupSurface(
     applyCardPadding: Boolean = true,
     forceDark: Boolean = false,
     topBlack: Boolean = true,
+    glassTint: Int? = null,
+    glassBlur: Dp? = null,
     content: @Composable () -> Unit,
 ) {
     val cardPadding = if (applyCardPadding) LocalIslandCardPadding.current else 0.dp
@@ -159,10 +161,12 @@ fun PopupSurface(
                         // Dark enough for white text over a white app (about 5.7:1); tune with
                         // debug.lg.island_blur (dp) and debug.lg.island_surface.
                         tint =
-                            if (heavy) LiquidGlassTune.color("island_blur_surface", HeavyGlassTint)
+                            glassTint
+                                ?: if (heavy) LiquidGlassTune.color("island_blur_surface", HeavyGlassTint)
                             else LiquidGlassTune.color("island_surface", GlassTint),
                         radius =
-                            if (heavy) PopupBlurRadius
+                            glassBlur
+                                ?: if (heavy) PopupBlurRadius
                             else LiquidGlassTune.f("island_blur", 14f).dp,
                     )
                     .liquidGlassRim(shape)

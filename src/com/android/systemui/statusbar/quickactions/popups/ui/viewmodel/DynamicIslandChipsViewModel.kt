@@ -207,8 +207,9 @@ constructor(
     }
 
     /**
-     * Live Updates, minus the one the stopwatch card already shows: that card has the stopwatch's
-     * own controls.
+     * Live Updates, minus the ones the island already shows with its own controls: the stopwatch
+     * card, and the timer, which would otherwise show twice (the timer chip and the Clock app's
+     * Live Update).
      */
     private fun liveChips(): List<PopupChipModel.Shown> {
         val stopwatchKey =
@@ -216,8 +217,25 @@ constructor(
                     as? PopupContentModel.Stopwatch)
                 ?.model
                 ?.notificationKey
+        val timerKeys = clockLiveKeysCoveredByTimer()
         return liveActivityChips.chips.filterNot {
-            (it.chipId as? PopupChipId.LiveActivity)?.key == stopwatchKey
+            val key = (it.chipId as? PopupChipId.LiveActivity)?.key
+            key == stopwatchKey || key in timerKeys
+        }
+    }
+
+    /** The Clock app's Live Updates while the island shows the timer from them itself. */
+    private fun clockLiveKeysCoveredByTimer(): Set<String> {
+        val timerShown =
+            systemEventChips.chips.any {
+                (it.popupContent as? PopupContentModel.SystemEvent)?.kind == SystemEventKind.Timer
+            }
+        if (!timerShown) return emptySet()
+        return liveActivityChips.chips.mapNotNullTo(mutableSetOf()) {
+            (it.popupContent as? PopupContentModel.LiveActivity)
+                ?.model
+                ?.takeIf { model -> model.packageName in CLOCK_PACKAGES }
+                ?.key
         }
     }
 
@@ -227,7 +245,7 @@ constructor(
         val present = presentChips()
         IslandChipClaims.Claims(
             notificationKeys =
-                present.mapNotNullTo(mutableSetOf()) { chip ->
+                present.mapNotNullTo(clockLiveKeysCoveredByTimer().toMutableSet()) { chip ->
                     val eventId = (chip.chipId as? PopupChipId.SystemEvent)?.eventId
                     when (val content = chip.popupContent) {
                         is PopupContentModel.LiveActivity -> content.model.key
@@ -553,3 +571,5 @@ private fun PopupChipModel.Shown.isCall(): Boolean =
 
 /** [com.android.systemui.islandevents.model.IslandEvent.Call] IDs: this prefix and the key. */
 private const val CALL_EVENT_PREFIX = "call_"
+
+private val CLOCK_PACKAGES = setOf("com.google.android.deskclock", "com.android.deskclock")

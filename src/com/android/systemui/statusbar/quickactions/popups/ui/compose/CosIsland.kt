@@ -81,12 +81,28 @@ internal object CosIsland {
     /** Calls get a bigger pill, so a tap lands away from the proximity sensor. */
     val CallExtraHeight = 10.dp
     val CallMinWidth = 150.dp
+    val CallMaxWidth = 244.dp
+
+    /** An iPhone's call island is this many times as wide as it is tall. */
+    private const val IosCallAspect = 6.2f
 
     /** The iPhone island height for this screen while the iOS height setting is on, else null. */
     var iosHeight by mutableStateOf<Dp?>(null)
 
-    fun height(hole: Dp, tall: Boolean = false): Dp =
-        maxOf(MinHeight, hole + 4.dp, iosHeight ?: 0.dp) + if (tall) CallExtraHeight else 0.dp
+    /** The tallest island that keeps clear of the status bar's edges, which clip it. */
+    var maxHeight by mutableStateOf(IosMaxHeight)
+
+    fun height(hole: Dp, tall: Boolean = false): Dp {
+        val base = maxOf(MinHeight, hole + 4.dp, iosHeight ?: 0.dp)
+        if (!tall || iosHeight != null) return base
+        return (base + CallExtraHeight).coerceAtMost(maxOf(base, maxHeight))
+    }
+
+    /** The fixed width of a call's island at the iPhone height, else null. */
+    val iosCallWidth: Dp?
+        get() = iosHeight?.let { it * IosCallAspect }
+
+    fun maxHeightFor(statusBarHeight: Dp): Dp = statusBarHeight - IosStatusBarMargin
 
     /** iPhone: a 37.33pt island on a 393pt wide screen, so it keeps that share of the width. */
     fun iosHeightFor(smallestWidth: Dp, statusBarHeight: Dp): Dp =
@@ -100,7 +116,8 @@ internal object CosIsland {
 
     private val IosStatusBarMargin = 4.dp
 
-    private val IosMaxHeight = 48.dp
+    private val IosMaxHeight
+        get() = 48.dp
 
     internal suspend fun press(scale: Animatable<Float, *>, down: Boolean) {
         if (down) scale.animateTo(0.98f, tween(200, easing = PressDown))
@@ -121,9 +138,11 @@ internal fun CosIslandShell(
      * steps aside at once instead of folding into the camera, and comes back at full size.
      */
     morph: Boolean = false,
+    rim: IslandRim? = null,
     content: @Composable () -> Unit,
 ) {
     val density = LocalDensity.current
+    val rimStrokePx = with(density) { IslandRimStroke.toPx() }
     // Read through updated state: the motion runs in effects started once, and the island height
     // setting changes these while the island is shown.
     val holePx by rememberUpdatedState(with(density) { hole.toPx() })
@@ -132,7 +151,13 @@ internal fun CosIslandShell(
     val switchPx by rememberUpdatedState(with(density) { CosIsland.SwitchWidth.toPx() })
     // The Penguin island width setting lets the chip inside grow past the usual maximum.
     val widthScale = rememberPenguinIslandWidthScale()
-    val maxWidthPx = with(density) { (CosIsland.MaxWidth * widthScale).roundToPx() }
+    val maxWidthPx =
+        with(density) {
+            val scaled = CosIsland.MaxWidth * widthScale
+            (if (tall) maxOf(scaled, CosIsland.CallMaxWidth, CosIsland.iosCallWidth ?: 0.dp)
+                else scaled)
+                .roundToPx()
+        }
     val blurPx by rememberUpdatedState(with(density) { CosIsland.ContentBlur.toPx() })
 
     val width = remember { Animatable(0f) }
@@ -323,8 +348,9 @@ internal fun CosIslandShell(
                             Color.Black,
                             cornerRadius = CornerRadius(size.height / 2f),
                         )
-                        // Pitch black with no rim: the island is there to hide the camera.
+                        // Pitch black to hide the camera; only progress draws a rim.
                         drawContent()
+                        rim?.let { drawIslandRim(it, rimStrokePx, alpha.value) }
                     },
         ) { measurables, _ ->
             val placeable =

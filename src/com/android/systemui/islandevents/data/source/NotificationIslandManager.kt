@@ -755,6 +755,16 @@ constructor(
         _stopwatchEvent.value = event
     }
 
+    /** End of a MetricStyle countdown, like the Clock app's timers, in elapsed realtime. */
+    private fun metricCountdownEnd(notification: Notification): Long? {
+        val value =
+            notification.extras.getParcelableArrayList("android.metrics", Bundle::class.java)
+                ?.firstOrNull()
+                ?.getBundle("value") ?: return null
+        if (!value.getBoolean("countDown")) return null
+        return value.getLong("zeroElapsedRealtime", 0L).takeIf { it > 0L }
+    }
+
     private fun extractChronometerBase(sbn: StatusBarNotification): Long {
         val notification = sbn.notification
         val packageContext = runCatching {
@@ -767,6 +777,7 @@ constructor(
                 }.getOrNull()
                 if (base != null) return base
             }
+        metricCountdownEnd(notification)?.let { return it }
         if (notification.extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER) && notification.`when` > 0L) {
             return SystemClock.elapsedRealtime() + notification.`when` - System.currentTimeMillis()
         }
@@ -910,6 +921,12 @@ constructor(
             speaker = (speakerOff ?: speakerOn)?.actionIntent,
             muted = if (unmute != null) true else if (mute != null) false else null,
             mute = (unmute ?: mute)?.actionIntent,
+            addCall = pending(DIALER_EXTRA_ADD_CALL),
+            contact = pending(DIALER_EXTRA_CONTACT),
+            recording = extras.getBoolean(DIALER_EXTRA_RECORDING),
+            record = pending(DIALER_EXTRA_RECORD),
+            held = extras.getBoolean(DIALER_EXTRA_HELD),
+            hold = pending(DIALER_EXTRA_HOLD),
         )
     }
 
@@ -1229,3 +1246,11 @@ private const val DIALER_SPEAKER_ON = "com.android.incallui.ACTION_TURN_ON_SPEAK
 private const val DIALER_SPEAKER_OFF = "com.android.incallui.ACTION_TURN_OFF_SPEAKER"
 private const val DIALER_MUTE = "com.android.incallui.ACTION_MUTE"
 private const val DIALER_UNMUTE = "com.android.incallui.ACTION_UNMUTE"
+
+/** The dialer's call menu, in its notification extras (see its StatusBarNotifier). */
+private const val DIALER_EXTRA_ADD_CALL = "com.penguin.dialer.call.ADD_CALL"
+private const val DIALER_EXTRA_CONTACT = "com.penguin.dialer.call.CONTACT"
+private const val DIALER_EXTRA_RECORD = "com.penguin.dialer.call.RECORD"
+private const val DIALER_EXTRA_RECORDING = "com.penguin.dialer.call.RECORDING"
+private const val DIALER_EXTRA_HOLD = "com.penguin.dialer.call.HOLD"
+private const val DIALER_EXTRA_HELD = "com.penguin.dialer.call.HELD"

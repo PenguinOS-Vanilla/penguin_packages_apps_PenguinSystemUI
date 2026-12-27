@@ -728,7 +728,12 @@ internal fun IslandPopupContent(viewModel: PopupChipModel.Shown, fillWidth: Bool
         is PopupContentModel.Stopwatch -> StopwatchPopup(model = popupContent.model)
         is PopupContentModel.Alarm -> AlarmPopup(model = popupContent.model)
         is PopupContentModel.LiveActivity -> LiveActivityPopup(model = popupContent.model)
-        is PopupContentModel.SystemEvent -> SystemEventPopup(model = popupContent)
+        is PopupContentModel.SystemEvent ->
+            SystemEventPopup(
+                model = popupContent,
+                stacked = fillWidth,
+                onKeepOpen = viewModel.showPopup,
+            )
         // The AOSP privacy popups take their own view models here, which the island does not
         // carry, so those chips open nothing from it.
         PopupContentModel.None -> Unit

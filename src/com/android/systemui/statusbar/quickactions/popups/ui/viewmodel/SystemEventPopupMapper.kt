@@ -234,6 +234,8 @@ class SystemEventPopupMapper @Inject constructor(
                 notificationActions(event.actions)
                 open(event.sbn.notification.contentIntent)
                 val controls = event.controls
+                fun PendingIntent?.launch() = toActivityLaunchAction(activityStarter,
+                    activityIntentHelper, lockscreenUserManager, keyguardStateController)
                 call = CallPopupModel(
                     incoming = event.callType == "Phone:incoming",
                     connected = event.connected,
@@ -245,9 +247,16 @@ class SystemEventPopupMapper @Inject constructor(
                     onSpeaker = controls.speaker.toSendAction(),
                     muted = controls.muted == true,
                     onMute = controls.mute.toSendAction(),
-                    onOpen = event.sbn.notification.contentIntent.toActivityLaunchAction(
-                        activityStarter, activityIntentHelper, lockscreenUserManager,
-                        keyguardStateController),
+                    onOpen = event.sbn.notification.contentIntent.launch(),
+                    onAddPeople = controls.addCall.launch(),
+                    onContactCard = controls.contact.launch(),
+                    recording = controls.recording,
+                    // Before the first recording the dialer sends its call screen, which asks.
+                    onRecord = controls.record?.let {
+                        if (it.isActivity) it.launch() else it.toSendAction()
+                    },
+                    held = controls.held,
+                    onHold = controls.hold.toSendAction(),
                 )
                 (event.callerName ?: event.number ?: context.getString(PenguinR.string.dynamic_island_event_call)) to
                     (event.sbn.notification.extras.getCharSequence(android.app.Notification.EXTRA_TEXT)?.toString().orEmpty())

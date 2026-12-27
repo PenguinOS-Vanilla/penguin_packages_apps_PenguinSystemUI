@@ -64,6 +64,7 @@ object DynamicIslandFeatureSettings {
     const val COS_GLASS = "status_bar_dynamic_island_cos_glass"
     /** Penguin island without the ColorOS look: the card morphs out of the island (1, default). */
     const val FLUID_MOTION = "status_bar_dynamic_island_fluid_motion"
+    const val PROGRESS_RIM = "status_bar_dynamic_island_progress_rim"
     /** Penguin island as tall as the iPhone's, for the screen width (1, default). */
     const val IOS_HEIGHT = "status_bar_dynamic_island_ios_height"
     /** The dot that stands in for status bar icons the island covers (1, default). */

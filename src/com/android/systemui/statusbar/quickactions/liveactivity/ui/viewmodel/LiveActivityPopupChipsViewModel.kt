@@ -18,6 +18,7 @@ import com.android.systemui.statusbar.notification.shared.Metric
 import java.util.Locale
 import android.app.Notification
 import android.content.Context
+import android.os.Bundle
 import android.os.SystemClock
 import android.text.format.DateFormat
 import android.text.format.DateUtils
@@ -134,7 +135,7 @@ constructor(
             }
         val metricText = (metric as? Metric.Text)?.textVariants?.firstOrNull()?.toString()
         val time =
-            metricTime ?: when (val raw = content.time) {
+            metricTime ?: notification.rawMetricTime() ?: when (val raw = content.time) {
                 is PromotedNotificationContentModel.When.Chronometer ->
                     LiveActivityTime.Chronometer(raw.elapsedRealtimeMillis, raw.isCountDown)
                 is PromotedNotificationContentModel.When.Time ->
@@ -248,6 +249,16 @@ constructor(
                 "reset" in l -> Icons.Rounded.Replay
                 else -> null
             }
+        }
+
+        /** The promoted content can come without its metrics, so read them from the extras. */
+        private fun Notification.rawMetricTime(): LiveActivityTime.Chronometer? {
+            val value =
+                extras.getParcelableArrayList("android.metrics", Bundle::class.java)
+                    ?.firstOrNull()
+                    ?.getBundle("value") ?: return null
+            val zero = value.getLong("zeroElapsedRealtime", 0L).takeIf { it > 0L } ?: return null
+            return LiveActivityTime.Chronometer(zero, value.getBoolean("countDown"))
         }
 
         /** Time left on a countdown or time since the start of a count-up, as "14:54". */

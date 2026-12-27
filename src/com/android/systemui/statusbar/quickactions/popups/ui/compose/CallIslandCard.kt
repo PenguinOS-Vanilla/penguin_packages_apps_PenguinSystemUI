@@ -5,6 +5,9 @@
 
 package com.android.systemui.statusbar.quickactions.popups.ui.compose
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.LinearOutSlowInEasing
@@ -12,7 +15,11 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -38,7 +45,11 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -72,15 +83,59 @@ import com.penguin.systemui.R as PenguinR
 
 private val CallCardShape = RoundedCornerShape(36.dp)
 private val CallButtonSize = 56.dp
+internal val CallCardMaxWidth = 440.dp
 private val CallEndRed = Color(0xFFFF453A)
 private val CallAnswerGreen = Color(0xFF30D158)
 private const val RING_PERIOD_MS = 1600
 
-/** The expanded island of a call: who it is, how long it has run and the call's own buttons. */
 @Composable
 fun CallIslandCard(
     model: PopupContentModel.SystemEvent,
     call: CallPopupModel,
+    modifier: Modifier = Modifier,
+    stacked: Boolean = false,
+    onKeepOpen: () -> Unit = {},
+) {
+    var menuOpen by remember { mutableStateOf(false) }
+    val parentGlassAlpha = LocalIslandGlassAlpha.current
+    AnimatedContent(
+        targetState = menuOpen && call.hasMenu,
+        contentAlignment = Alignment.TopCenter,
+        transitionSpec = {
+            fadeIn(tween(220, delayMillis = 60)) togetherWith
+                fadeOut(tween(140)) using
+                SizeTransform(clip = false) { _, _ -> spring(dampingRatio = 0.85f, stiffness = 380f) }
+        },
+        label = "call card menu",
+    ) { showMenu ->
+        // The window blur behind glass ignores the fade, so it is handed on.
+        val shown by
+            transition.animateFloat(label = "call card glass") {
+                if (it == EnterExitState.Visible) 1f else 0f
+            }
+        CompositionLocalProvider(LocalIslandGlassAlpha provides { parentGlassAlpha() * shown }) {
+            if (showMenu) {
+                CallIslandMenu(call, model.title, stacked, onClose = { menuOpen = false }, modifier)
+            } else {
+                CallCard(
+                    model,
+                    call,
+                    onMenu = {
+                        onKeepOpen()
+                        menuOpen = true
+                    },
+                    modifier,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CallCard(
+    model: PopupContentModel.SystemEvent,
+    call: CallPopupModel,
+    onMenu: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // Black like the island itself, unless the user picked blur or the COS glass cards.
@@ -95,7 +150,7 @@ fun CallIslandCard(
         colorMode = colorMode,
         modifier =
             modifier
-                .widthIn(min = 320.dp, max = 420.dp)
+                .widthIn(min = 320.dp, max = CallCardMaxWidth)
                 // The card itself opens the call screen, like the heads-up it replaces.
                 .then(
                     if (openCall != null) Modifier.pressScale(pressedScale = 0.97f, onClick = openCall)
@@ -152,6 +207,7 @@ fun CallIslandCard(
                         )
                     }
                 } else {
+                    CallWaveform(height = 40.dp, active = call.connected)
                     val moreLabel = stringResource(PenguinR.string.dynamic_island_call_more)
                     call.onOpen?.let { open ->
                         Box(
@@ -195,9 +251,12 @@ fun CallIslandCard(
                     )
                     CallToggleButton(
                         Icons.Filled.MoreHoriz,
-                        stringResource(PenguinR.string.dynamic_island_call_more),
+                        stringResource(
+                            if (call.hasMenu) PenguinR.string.dynamic_island_call_menu
+                            else PenguinR.string.dynamic_island_call_more
+                        ),
                         on = false,
-                        onClick = call.onOpen,
+                        onClick = if (call.hasMenu) onMenu else call.onOpen,
                     )
                     call.onEnd?.let {
                         CallFilledButton(
@@ -221,12 +280,13 @@ private fun callSubtitle(model: PopupContentModel.SystemEvent, call: CallPopupMo
             rememberCallDurationText(model.callStartTimeMs)
         call.incoming ->
             model.text.ifBlank { stringResource(PenguinR.string.dynamic_island_call_incoming) }
+        call.held -> stringResource(PenguinR.string.dynamic_island_call_on_hold)
         else -> stringResource(PenguinR.string.dynamic_island_call_calling)
     }
 
 /** The caller's photo, else their initials, else a call glyph, on a soft grey disc. */
 @Composable
-private fun CallAvatar(call: CallPopupModel, name: String, size: Dp) {
+internal fun CallAvatar(call: CallPopupModel, name: String, size: Dp) {
     Box(
         modifier =
             Modifier.size(size)
